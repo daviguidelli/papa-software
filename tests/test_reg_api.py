@@ -185,3 +185,59 @@ def test_photo_crop_around_a_slot(reg):
     j = reg.get("/api/reg/crop?slot=9").json()
     x0, y0, x1, y1 = j["bounds"]
     assert x0 < NORMS[9][0] < x1 and y0 < NORMS[9][1] < y1 and j["image"].startswith("data:image/jpeg")
+
+
+def test_run_tab_setup_pairing_array_and_scrub_batch(reg):
+    s = reg.get("/api/run/setup").json()
+    assert s["camera"]["ok"] and s["slots"]["set"] == 9 and s["array"]["w"] == W
+    # pairing a mark on the photo adds a camera point and drops any older fit
+    m = reg.server._master(); m["cam_fit"] = {"A": [[1, 0, 0], [0, 1, 0]]}; reg.server._save_master(m)
+    n0 = s["camera"]["points"]
+    r = reg.post("/api/run/camera/pair", json={"x": 500, "y": 400})
+    assert r.status_code == 200, r.text
+    assert r.json()["camera"]["points"] == n0 + 1
+    assert "cam_fit" not in reg.server._master()
+    reg.post("/api/run/camera/delete", json={"index": n0})
+    j = reg.post("/api/run/array", json={"w": 12.5, "h": 9}).json()
+    assert j["array"]["w"] == 12.5 and j["array"]["h"] == 9
+    reg.post("/api/reg/undo")
+    assert reg.get("/api/run/setup").json()["array"]["w"] == W
+    # scrub-only batch refuses unconfirmed slots, runs confirmed ones
+    r = reg.post("/api/run/scrub", json={"slots": [9]})
+    assert r.status_code == 409 and "Slot 9" in r.json()["error"]
+    set_array(reg, 9, (0.2, 0.1), 0.5)
+    reg.post("/api/reg/confirm", json={"slot": 9})
+    r = reg.post("/api/run/scrub", json={"slots": [9]})
+    assert r.status_code == 200, r.text
+    import time
+    for _ in range(100):
+        st = reg.get("/api/run/status").json()
+        if not st["batch"]["running"]:
+            break
+        time.sleep(0.1)
+    assert st["batch"]["done"] and st["batch"]["done"][0]["slot"] == 9
+
+
+def test_photo_under_the_diagram_without_camera_points_uses_the_slot_grid(reg):
+    srv = reg.server
+    reg.post("/api/align/slots", json={"rows": 3, "cols": 3, "points": [[.1, .1], [.9, .1], [.9, .9], [.1, .9]]})
+    reg.post("/api/align/camera/delete", json={"all": True})
+    m = srv._master(); m.pop("cam_fit", None); srv._save_master(m)
+    j = reg.get("/api/reg/crop?slot=5").json()
+    assert j["approx"] is True and j["image"].startswith("data:image/jpeg")
+    reg.post("/api/align/slots", json={"clear": True})
+
+
+def test_a_slot_with_its_own_sketch_uses_it(reg):
+    srv = reg.server
+    sk = {"substrate": {"w": 6.0, "h": 5.0}, "bridges": [{"id": "B1", "cx": 3, "cy": 2.5, "l": 0.4, "w": 0.4}]}
+    r = reg.post("/api/align/pattern", json={"targets": ["S5"], "sketch": sk})
+    assert r.status_code == 200, r.text
+    s5, s1 = slot(reg, 5), slot(reg, 1)
+    assert s5["pattern"]["own"] and s5["pattern"]["w"] == 6.0 and s1["pattern"]["own"] is False
+    reg.post("/api/reg/bridges", json={"slot": 5, "bridges": []})
+    assert slot(reg, 5)["bridges"] == [] and slot(reg, 1)["bridges"]          # shared ones untouched
+    reg.post("/api/reg/undo")
+    assert len(slot(reg, 5)["bridges"]) == 1
+    reg.post("/api/reg/shared", json={"slot": 5})
+    assert slot(reg, 5)["pattern"]["own"] is False

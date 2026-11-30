@@ -6,7 +6,7 @@
 <title>PAPA — System validation</title>
 <link rel="icon" href="/static/papa-logo.png">
 <link rel="stylesheet" href="/static/papa.css">
-<style>.rgSl{margin:10px 0}.rgSl>div{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:4px}.rgSl input[type=number]{width:72px;text-align:right;padding:2px 4px}.rgSl input[type=range]{width:100%;accent-color:#3f9f4f}.rgLegend span{display:inline-flex;align-items:center;gap:5px}.rgLegend i{display:inline-block;width:18px}#rgCard label{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:12.5px;color:var(--ink)}#rgCard label input[type=number]{width:70px;padding:4px 6px}</style>
+<style>#modeRun label.rgInl{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink)}#modeRun label.rgInl input{width:90px}#ruSetup>summary::-webkit-details-marker{display:none}.rgSl{margin:10px 0}.rgSl>div{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:4px}.rgSl input[type=number]{width:72px;text-align:right;padding:2px 4px}.rgSl input[type=range]{width:100%;accent-color:#3f9f4f}.rgLegend span{display:inline-flex;align-items:center;gap:5px}.rgLegend i{display:inline-block;width:18px}#rgCard label{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:12.5px;color:var(--ink)}#rgCard label input[type=number]{width:70px;padding:4px 6px}</style>
 </head>
 <body>
 <div class="bg"></div>
@@ -21,6 +21,7 @@
   <span class="chip bad" id="cFloor">Z floor not set</span>
 </div>
 <div class="modebar"><nav class="modes" id="modes" role="tablist" aria-label="Mode">
+  <button class="mode" role="tab" data-mode="run" aria-selected="false">Run</button>
   <button class="mode" role="tab" data-mode="manual" aria-selected="true">Manual test &amp; calibration</button>
   <button class="mode" role="tab" data-mode="auto" aria-selected="false">Autonomous</button>
   <button class="mode" role="tab" data-mode="scrub" aria-selected="false">Scrub</button>
@@ -306,6 +307,144 @@
 
     </div>
 
+  <!-- ============ RUN: everything in one place ============ -->
+  <div id="modeRun" class="stack" hidden>
+    <details class="card" id="ruSetup" style="padding:14px">
+      <summary style="cursor:pointer;list-style:none"><span class="label" style="margin:0">1 · Setup</span> <span class="muted" style="font-size:12.5px">(once, again only if the camera moves)</span>
+        <span id="ruChecks" style="display:inline-flex;gap:10px;margin-left:10px;font-size:12.5px;flex-wrap:wrap"></span></summary>
+      <div style="margin-top:12px;display:grid;gap:16px">
+        <div>
+          <b style="font-size:14px">Camera points</b> <span class="muted" id="ruCamSum" style="font-size:12.5px"></span>
+          <ol class="note" style="margin:6px 0 8px 18px;padding:0;line-height:1.6">
+            <li>Click a small mark on the photo (screw head, hole, pen dot). Scroll to zoom, drag to move the photo.</li>
+            <li>Jog the swab tip (left panel) until it sits exactly over that mark.</li>
+            <li>Press <b>Pair</b>. Do 4–5 marks spread across the plate.</li>
+          </ol>
+          <div id="ruCamView" style="position:relative;height:460px;background:#111;border:1px solid var(--line);border-radius:6px;overflow:hidden;touch-action:none;cursor:crosshair">
+            <canvas id="ruCam" style="display:block;width:100%;height:100%"></canvas>
+            <div style="position:absolute;right:8px;top:8px;display:flex;gap:4px"><button class="sm" id="ruCamFit">Fit</button></div>
+            <p class="muted" id="ruCamEmpty" style="position:absolute;left:12px;top:8px;margin:0">Take a photo (step 2) first.</p>
+          </div>
+          <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
+            <button class="gold" id="ruPair" disabled>Pair with the tip position</button>
+            <span class="mono muted" id="ruMark" style="font-size:12.5px">No mark clicked</span>
+            <button class="sm" id="ruCamClear">Delete all points</button>
+          </div>
+          <div id="ruPts" class="mono" style="font-size:12.5px;margin-top:6px"></div>
+        </div>
+        <div>
+          <b style="font-size:14px">Array size</b> <span class="muted" style="font-size:12.5px">the copper electrode array, corner to corner</span>
+          <div class="row" style="gap:10px;margin-top:6px;align-items:center;flex-wrap:wrap">
+            <label class="rgInl">width (X) <input type="number" id="ruW" step="0.01" min="1"> mm</label>
+            <label class="rgInl">height (Y) <input type="number" id="ruH" step="0.01" min="1"> mm</label>
+            <button class="sm" id="ruArrSave">Save</button>
+            <span class="muted" id="ruMeas" style="font-size:12.5px"></span><button class="sm" id="ruUseMeas" hidden>Use the measured size</button>
+          </div>
+        </div>
+        <div>
+          <b style="font-size:14px">Slide height</b> <span class="muted" style="font-size:12.5px">mm above the load-cell touch, where the swab meets the glass</span>
+          <div class="row" style="gap:10px;margin-top:6px;align-items:center">
+            <label class="rgInl"><input type="number" id="ruSlide" step="0.01"> mm</label><button class="sm" id="ruSlideSave">Save</button>
+            <span class="muted mono" id="ruSlideAbs" style="font-size:12.5px"></span>
+          </div>
+        </div>
+        <p class="muted" id="ruSlots" style="font-size:12.5px;margin:0"></p>
+      </div>
+    </details>
+
+    <div class="card" style="padding:14px">
+      <div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
+        <span class="label" style="margin:0">2 · Photo</span><span class="muted" id="ruPhotoInfo" style="font-size:12.5px"></span>
+      </div>
+      <div class="row" style="gap:8px;margin:10px 0;align-items:center;flex-wrap:wrap">
+        <button class="primary" id="rgCap">Take photo &amp; find arrays</button>
+        <span class="muted" style="font-size:12.5px">Then click a slot to check it.</span>
+      </div>
+      <div id="ruMap" style="display:grid;grid-template-columns:repeat(3,minmax(0,170px));gap:8px"></div>
+    </div>
+      <div class="card" id="rgCard" style="padding:14px;margin:12px 0">
+        <div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
+          <p class="label" style="margin:0">3 · Check slot</p>
+          <span class="muted" id="rgInfo" style="font-size:12.5px"></span>
+        </div>
+        <p class="note" style="margin:4px 0 10px">Grey dashed is where the array should be; green is where it really is, over the photo. Line the green up with the copper using X, Y and rotation (or drag the green and blue dots), then Confirm. For anything more, Sketch in depth.</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+          <button id="rgConfAll">Confirm all that fit</button>
+          <button class="gold" id="rgG">Corrected G-code ↓</button>
+          <button id="rgUndo" title="Ctrl/⌘ + Z">↶ Undo</button>
+          <span class="muted" id="rgUndoLbl" style="font-size:12px"></span>
+        </div>
+        <div id="rgList" hidden style="display:none;gap:6px;flex-wrap:wrap;margin:12px 0 10px"></div>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+          <div style="flex:3 1 460px;min-width:0">
+            <div id="rgView" style="position:relative;background:#fff;border-radius:10px;border:1px solid #ddd;overflow:hidden;touch-action:none">
+              <canvas id="rgCanvas" style="display:block;width:100%;height:520px"></canvas>
+            </div>
+            <div class="row rgLegend" style="gap:14px;flex-wrap:wrap;margin-top:8px;font-size:12.5px">
+              <span><i style="border-top:2px dashed #888"></i>should be</span>
+              <span><i style="border-top:3px solid #3f9f4f"></i>actual array</span>
+              <span><b style="color:#d23c32">●</b> origin</span><span><b style="color:#3f9f4f">●</b> drag to move</span><span><b style="color:#3366e0">●</b> drag to turn</span>
+              <span><i style="width:12px;height:8px;background:rgba(51,102,224,.35);border:1px solid #3366e0"></i>bridge</span>
+              <label><input type="checkbox" id="rgTPhoto" checked> photo</label>
+              <label><input type="checkbox" id="rgTPath" checked> scrub path</label>
+            </div>
+          </div>
+          <div style="flex:1 1 280px;min-width:260px">
+            <div class="row" style="justify-content:space-between;align-items:center"><b id="rgTitle" style="font-size:18px"></b><span id="rgChip" class="mono" style="font-size:12px;padding:3px 8px;border-radius:12px"></span></div>
+            <p class="muted" id="rgSrc" style="font-size:12.5px;margin:4px 0 4px"></p>
+            <p class="muted" id="rgPat" style="font-size:12.5px;margin:0 0 6px"></p>
+            <div class="row" style="gap:6px;margin-bottom:6px"><button class="sm" id="rgSketch">Sketch in depth ↗</button><button class="sm" id="rgShared" hidden>Use the shared pattern</button></div>
+            <div class="rgSl"><div><span>X shift</span><span><input type="number" id="rgNX" step="0.01"> mm</span></div><input type="range" id="rgX" min="-6" max="6" step="0.01"></div>
+            <div class="rgSl"><div><span>Y shift</span><span><input type="number" id="rgNY" step="0.01"> mm</span></div><input type="range" id="rgY" min="-6" max="6" step="0.01"></div>
+            <div class="rgSl"><div><span>Rotation</span><span><input type="number" id="rgNT" step="0.05"> °</span></div><input type="range" id="rgT" min="-25" max="25" step="0.05"></div>
+            <p id="rgWarn" class="bad" style="font-size:12.5px;margin:6px 0"></p>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">
+              <button class="primary" id="rgConf">Confirm</button>
+              <button class="danger" id="rgPush" hidden>Push anyway</button>
+              <button id="rgUnconf" hidden>Un-confirm</button>
+              <button id="rgReset">Reset to camera</button>
+            </div>
+            <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:10px">
+              <div class="row" style="justify-content:space-between;align-items:center"><b style="font-size:13px">Bridges</b><span class="muted" style="font-size:12px">same on every slot</span></div>
+              <label style="margin-top:6px"><input type="checkbox" id="rgBEdit"> edit bridges on the diagram</label>
+              <p class="muted" id="rgBHint" style="font-size:12px;margin:6px 0" hidden>Click inside the green array to add a bridge · drag one to move it · click one to select it.</p>
+              <div class="row" style="gap:8px;margin-top:4px" id="rgBSize" hidden>
+                <label>length <input type="number" id="rgBL" step="0.05" min="0.05"> mm</label>
+                <label>width <input type="number" id="rgBW" step="0.05" min="0.05"> mm</label>
+              </div>
+              <button class="sm danger" id="rgBDel" style="margin-top:6px" hidden>Delete selected bridge</button>
+              <p class="muted mono" id="rgBList" style="font-size:12px;margin:6px 0 0"></p>
+            </div>
+            <details style="margin-top:12px"><summary class="muted" style="font-size:12.5px;cursor:pointer">Settings</summary>
+              <div style="display:grid;gap:6px;margin-top:8px">
+                <label>shift up to <input id="rgLS" type="number" step="0.1" min="0.1"> mm</label>
+                <label>turn up to <input id="rgLT" type="number" step="0.5" min="0.1"> °</label>
+                <label>size within ± <input id="rgLZ" type="number" step="1" min="1"> %</label>
+                <button class="sm" id="rgLimSave">Save limits</button>
+                <label><input type="checkbox" id="rgReq" checked> only scrub confirmed slots</label>
+                <button class="sm" id="rgDet">Find arrays again (same photo)</button>
+                <button class="sm" id="rgResetAll">Reset every slot to camera</button>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+
+    <div class="card" style="padding:14px">
+      <span class="label" style="margin:0">4 · Run</span>
+      <p class="note" style="margin:6px 0 10px">Only confirmed slots run. <b>Full routine</b>: check Z, grip a fresh swab, scrub, dispose, next slot. <b>Scrub only</b>: scrub with the swab already in the jaws. Keep a hand near E-STOP.</p>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,260px));gap:8px">
+        <button class="gold" id="ruRunOne">Full routine · slot –</button>
+        <button id="ruScrubOne">Scrub only · slot –</button>
+        <button class="gold" id="ruRunAll">Full routine · all confirmed</button>
+        <button id="ruScrubAll">Scrub only · all confirmed</button>
+        <button class="danger" id="ruStop">Stop now</button>
+        <button id="ruStopAfter" hidden>Stop after this slot</button>
+      </div>
+      <p class="mono" id="ruStatus" style="font-size:12.5px;margin:10px 0 0"></p>
+    </div>
+  </div>
+
   <!-- ============ AUTONOMOUS ============ -->
   <div id="modeAuto" class="stack" hidden>
     <div class="card" id="r2Main">
@@ -384,72 +523,7 @@
         <span class="muted" style="font-size:12.5px">If every slot lands one mount off, pick the slot it really is in.</span>
       </div>
       <div id="g3Grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,150px));gap:6px;margin:8px 0"></div>
-      <div class="card" id="rgCard" style="padding:14px;margin:12px 0">
-        <div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
-          <p class="label" style="margin:0">Array alignment</p>
-          <span class="muted" id="rgInfo" style="font-size:12.5px"></span>
-        </div>
-        <p class="note" style="margin:4px 0 10px">Pick a slot. Grey dashed is where the array should be; green is where it really is. Line up the green with the copper (sliders, or drag the green and blue dots), then Confirm. Only confirmed slots scrub.</p>
-        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
-          <button class="primary" id="rgCap">Take photo &amp; find arrays</button>
-          <button id="rgConfAll">Confirm all that fit</button>
-          <button class="gold" id="rgG">Corrected G-code ↓</button>
-          <button id="rgUndo" title="Ctrl/⌘ + Z">↶ Undo</button>
-          <span class="muted" id="rgUndoLbl" style="font-size:12px"></span>
-        </div>
-        <div id="rgList" style="display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 10px"></div>
-        <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
-          <div style="flex:3 1 460px;min-width:0">
-            <div id="rgView" style="position:relative;background:#fff;border-radius:10px;border:1px solid #ddd;overflow:hidden;touch-action:none">
-              <canvas id="rgCanvas" style="display:block;width:100%;height:520px"></canvas>
-            </div>
-            <div class="row rgLegend" style="gap:14px;flex-wrap:wrap;margin-top:8px;font-size:12.5px">
-              <span><i style="border-top:2px dashed #888"></i>should be</span>
-              <span><i style="border-top:3px solid #3f9f4f"></i>actual array</span>
-              <span><b style="color:#d23c32">●</b> origin</span><span><b style="color:#3f9f4f">●</b> drag to move</span><span><b style="color:#3366e0">●</b> drag to turn</span>
-              <span><i style="width:12px;height:8px;background:rgba(51,102,224,.35);border:1px solid #3366e0"></i>bridge</span>
-              <label><input type="checkbox" id="rgTPhoto" checked> photo</label>
-              <label><input type="checkbox" id="rgTPath" checked> scrub path</label>
-            </div>
-          </div>
-          <div style="flex:1 1 280px;min-width:260px">
-            <div class="row" style="justify-content:space-between;align-items:center"><b id="rgTitle" style="font-size:18px"></b><span id="rgChip" class="mono" style="font-size:12px;padding:3px 8px;border-radius:12px"></span></div>
-            <p class="muted" id="rgSrc" style="font-size:12.5px;margin:4px 0 8px"></p>
-            <div class="rgSl"><div><span>X shift</span><span><input type="number" id="rgNX" step="0.01"> mm</span></div><input type="range" id="rgX" min="-6" max="6" step="0.01"></div>
-            <div class="rgSl"><div><span>Y shift</span><span><input type="number" id="rgNY" step="0.01"> mm</span></div><input type="range" id="rgY" min="-6" max="6" step="0.01"></div>
-            <div class="rgSl"><div><span>Rotation</span><span><input type="number" id="rgNT" step="0.05"> °</span></div><input type="range" id="rgT" min="-25" max="25" step="0.05"></div>
-            <p id="rgWarn" class="bad" style="font-size:12.5px;margin:6px 0"></p>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">
-              <button class="primary" id="rgConf">Confirm</button>
-              <button class="danger" id="rgPush" hidden>Push anyway</button>
-              <button id="rgUnconf" hidden>Un-confirm</button>
-              <button id="rgReset">Reset to camera</button>
-            </div>
-            <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:10px">
-              <div class="row" style="justify-content:space-between;align-items:center"><b style="font-size:13px">Bridges</b><span class="muted" style="font-size:12px">same on every slot</span></div>
-              <label style="margin-top:6px"><input type="checkbox" id="rgBEdit"> edit bridges on the diagram</label>
-              <p class="muted" id="rgBHint" style="font-size:12px;margin:6px 0" hidden>Click inside the green array to add a bridge · drag one to move it · click one to select it.</p>
-              <div class="row" style="gap:8px;margin-top:4px" id="rgBSize" hidden>
-                <label>length <input type="number" id="rgBL" step="0.05" min="0.05"> mm</label>
-                <label>width <input type="number" id="rgBW" step="0.05" min="0.05"> mm</label>
-              </div>
-              <button class="sm danger" id="rgBDel" style="margin-top:6px" hidden>Delete selected bridge</button>
-              <p class="muted mono" id="rgBList" style="font-size:12px;margin:6px 0 0"></p>
-            </div>
-            <details style="margin-top:12px"><summary class="muted" style="font-size:12.5px;cursor:pointer">Settings</summary>
-              <div style="display:grid;gap:6px;margin-top:8px">
-                <label>shift up to <input id="rgLS" type="number" step="0.1" min="0.1"> mm</label>
-                <label>turn up to <input id="rgLT" type="number" step="0.5" min="0.1"> °</label>
-                <label>size within ± <input id="rgLZ" type="number" step="1" min="1"> %</label>
-                <button class="sm" id="rgLimSave">Save limits</button>
-                <label><input type="checkbox" id="rgReq" checked> only scrub confirmed slots</label>
-                <button class="sm" id="rgDet">Find arrays again (same photo)</button>
-                <button class="sm" id="rgResetAll">Reset every slot to camera</button>
-              </div>
-            </details>
-          </div>
-        </div>
-      </div>
+      <p class="note" style="margin:12px 0">Array alignment (photo, check each slot, confirm, run) is now in the <b>Run</b> tab.</p>
       <div class="card" id="scOld" hidden style="padding:12px;margin:10px 0">
         <p class="label" style="margin:0 0 4px">Fine-tune each array from the camera</p>
         <p class="note" style="margin:0 0 8px">Each slot's saved point is the <b>norm</b> (red cross on its photo). Press <b>Click corners</b> on a slot and click the array's reference corner (the same corner as the norm point), then the <b>opposite</b> corner. The machine works out how far that array is shifted and turned from the norm, and moves and turns the whole scrub pattern (bridges included) to match. Up to <span id="scLim"></span> it is applied automatically; more is flagged.</p>
@@ -1864,8 +1938,8 @@ $('#f-software').addEventListener('toggle',e=>{if(e.target.open)swLoad()});
 function setMode(m){
   S.mode=m;LS.set('mode',m);
   document.querySelectorAll('.mode').forEach(b=>b.setAttribute('aria-selected',b.dataset.mode===m));
-  $('#modeManual').hidden=m!=='manual';$('#modeAuto').hidden=m!=='auto';$('#modeScrub').hidden=m!=='scrub';$('#modeAlign').hidden=m!=='align';
-  if(m==='auto'||m==='scrub'||m==='align'){if(!['auto','scrub','align'].includes(S.tab))prevTab=S.tab;S.tab=m;setWatch(false);camStop();m==='auto'?(loadAuto(),loadR1(),loadR2()):m==='scrub'?loadScrub():(loadAlign(),loadRef(),alCamLoad())}
+  $('#modeManual').hidden=m!=='manual';$('#modeAuto').hidden=m!=='auto';$('#modeScrub').hidden=m!=='scrub';$('#modeAlign').hidden=m!=='align';$('#modeRun').hidden=m!=='run';
+  if(m==='auto'||m==='scrub'||m==='align'||m==='run'){if(!['auto','scrub','align','run'].includes(S.tab))prevTab=S.tab;S.tab=m;setWatch(false);camStop();m==='auto'?(loadAuto(),loadR1(),loadR2()):m==='scrub'?loadScrub():m==='run'?ruLoad():(loadAlign(),loadRef(),alCamLoad())}
   else{const t=document.querySelector('.tab[data-tab="'+prevTab+'"]');S.tab='';if(t)t.click()}
 }
 document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>{if(S.mode!==b.dataset.mode)setMode(b.dataset.mode)});
@@ -1873,8 +1947,8 @@ document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>{if(S.mode!==b.datas
 /* ---------- start ---------- */
 setInterval(()=>{if(!S.busy)poll()},1500);
 setInterval(loadDev,15000);
-(async()=>{await Promise.all([poll(),loadDev(),loadCal()]);paintOffset();paint();{const qm=new URLSearchParams(location.search).get('mode');if(['auto','scrub','align'].includes(qm))LS.set('mode',qm)}
-  if(['auto','scrub','align'].includes(LS.get('mode','manual')))setMode(LS.get('mode'));else if(S.tab==='cell')setWatch(true)})();
+(async()=>{await Promise.all([poll(),loadDev(),loadCal()]);paintOffset();paint();{const qm=new URLSearchParams(location.search).get('mode');if(['auto','scrub','align','run'].includes(qm))LS.set('mode',qm)}
+  if(['auto','scrub','align','run'].includes(LS.get('mode','run')))setMode(LS.get('mode','run'));else if(S.tab==='cell')setWatch(true)})();
 
 document.getElementById('gsSave').addEventListener('click',async()=>{
   const m=$('#gsMsg');
@@ -2246,16 +2320,18 @@ function rgPaint(){const a=RG.info;if(!a)return;const L=a.limits;
   $('#rgConf').hidden=!!(s.confirmed||(s.measure&&!s.ok));$('#rgConf').disabled=!s.measure;
   $('#rgPush').hidden=!(s.measure&&!s.ok&&!s.confirmed);$('#rgUnconf').hidden=!s.confirmed;
   $('#rgReset').disabled=!s.manual;
+  const pt=s.pattern||{};$('#rgPat').textContent=`Pattern: ${pt.own?'its own sketch':'shared (Scrub tab)'} · ${fmt(pt.w||0,2)} × ${fmt(pt.h||0,2)} mm · ${(s.bridges||[]).length} bridges`;
+  $('#rgShared').hidden=!pt.own;$('#rgSketch').disabled=!s.sid;$('#rgSketch').title=s.sid?'Open the bridge sketcher on this slot\'s photo; its saved sketch is then used for this slot':'No substrate found in this slot on the last photo';
   const br=s.bridges||[];
   $('#rgBList').textContent=br.length?br.map(b=>`${b.id||'B'} ${fmt(b.l,2)}×${fmt(b.w,2)}`).join(' · '):'no bridges';
   const ed=$('#rgBEdit').checked,sb=br.find(b=>b.id===RG.bsel);
   $('#rgBHint').hidden=!ed;$('#rgBSize').hidden=!ed;$('#rgBDel').hidden=!(ed&&sb);
   if(ed){const d=sb||RG.nb||br[0]||{l:0.5,w:0.5};if(document.activeElement!==$('#rgBL'))$('#rgBL').value=fmt(d.l,2);if(document.activeElement!==$('#rgBW'))$('#rgBW').value=fmt(d.w,2)}
-  rgDraw()}
+  rgDraw();if(typeof RU!=='undefined'&&S.mode==='run'){ruPaintMap();ruPaintRun();ruPhoto()}}
 // ---- photo crop under the diagram
-async function rgCropGet(){const s=rgSlot(RG.sel),a=RG.info;if(!s||!a||!a.photo||!a.calibrated||!$('#rgTPhoto').checked)return;
+async function rgCropGet(){const s=rgSlot(RG.sel),a=RG.info;if(!s||!a||!a.photo||!$('#rgTPhoto').checked)return;
   const key=a.photo.scan_id+'|'+a.photo.time+'|'+s.slot;if(RG.crop[s.slot]&&RG.crop[s.slot].key===key||RG.cropBusy[key])return;RG.cropBusy[key]=1;
-  try{const j=await api('/api/reg/crop?margin=14&slot='+s.slot);const im=new Image();im.onload=()=>{RG.crop[s.slot]={key,img:im,b:j.bounds};rgDraw()};im.src=j.image}catch(e){}finally{delete RG.cropBusy[key]}}
+  try{const j=await api('/api/reg/crop?margin=14&slot='+s.slot);const im=new Image();im.onload=()=>{RG.crop[s.slot]={key,img:im,b:j.bounds,approx:j.approx};rgDraw()};im.src=j.image}catch(e){}finally{delete RG.cropBusy[key]}}
 // ---- drawing
 function rgBounds(s){const th=s.theoretical;if(!th)return null;let pts=th.outline.slice();if(s.actual_outline)pts=pts.concat(s.actual_outline);
   const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),m=3;return[Math.min(...xs)-m,Math.min(...ys)-m,Math.max(...xs)+m,Math.max(...ys)+m]}
@@ -2270,7 +2346,7 @@ function rgDraw(){const c=$('#rgCanvas');if(!c||!c.offsetParent)return;const r=c
     const ox=(r.width-(b[2]-b[0])*k)/2,oy=(r.height-(b[3]-b[1])*k)/2;RG.view={slot:s.slot,b,k,ox,oy}}
   const V=RG.view,X=x=>V.ox+(x-V.b[0])*V.k,Y=y=>V.oy+(V.b[3]-y)*V.k;
   const cr=RG.crop[s.slot];
-  if(cr&&$('#rgTPhoto').checked){ctx.globalAlpha=.4;ctx.drawImage(cr.img,X(cr.b[0]),Y(cr.b[3]),(cr.b[2]-cr.b[0])*V.k,(cr.b[3]-cr.b[1])*V.k);ctx.globalAlpha=1}
+  if(cr&&$('#rgTPhoto').checked){ctx.globalAlpha=.55;ctx.drawImage(cr.img,X(cr.b[0]),Y(cr.b[3]),(cr.b[2]-cr.b[0])*V.k,(cr.b[3]-cr.b[1])*V.k);ctx.globalAlpha=1}
   // mm grid
   ctx.lineWidth=1;for(let x=Math.ceil(V.b[0]);x<=V.b[2];x++){ctx.strokeStyle=x%5?'rgba(0,0,0,.07)':'rgba(0,0,0,.16)';ctx.beginPath();ctx.moveTo(X(x),0);ctx.lineTo(X(x),r.height);ctx.stroke()}
   for(let y=Math.ceil(V.b[1]);y<=V.b[3];y++){ctx.strokeStyle=y%5?'rgba(0,0,0,.07)':'rgba(0,0,0,.16)';ctx.beginPath();ctx.moveTo(0,Y(y));ctx.lineTo(r.width,Y(y));ctx.stroke()}
@@ -2296,7 +2372,8 @@ function rgDraw(){const c=$('#rgCanvas');if(!c||!c.offsetParent)return;const r=c
   // axes glyph
   ctx.strokeStyle='#111';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(18,r.height-62);ctx.lineTo(18,r.height-18);ctx.lineTo(62,r.height-18);ctx.stroke();
   ctx.fillStyle='#111';ctx.font='15px sans-serif';ctx.fillText('Y',13,r.height-68);ctx.fillText('X',68,r.height-13);
-  ctx.fillStyle='#666';ctx.font='11px monospace';ctx.fillText('grid 1 mm',r.width-72,r.height-10)}
+  ctx.fillStyle='#666';ctx.font='11px monospace';ctx.fillText('grid 1 mm',r.width-72,r.height-10);
+  if(cr&&cr.approx&&$('#rgTPhoto').checked){ctx.fillStyle='#b06a00';ctx.fillText('photo placed roughly — pair camera points (Setup) to line it up exactly',10,16)}}
 function rgBridgePoly(fr,b){const P=(lx,ly)=>[fr.start[0]+lx*fr.ux[0]+ly*fr.uy[0],fr.start[1]+lx*fr.ux[1]+ly*fr.uy[1]];
   const x0=b.cx-b.l/2,x1=b.cx+b.l/2,y0=b.cy-b.w/2,y1=b.cy+b.w/2;return[P(x0,y0),P(x1,y0),P(x1,y1),P(x0,y1)]}
 function rgToLocal(fr,p){const d=[p[0]-fr.start[0],p[1]-fr.start[1]];return[d[0]*fr.ux[0]+d[1]*fr.ux[1],d[0]*fr.uy[0]+d[1]*fr.uy[1]]}
@@ -2334,14 +2411,14 @@ $('#rgCanvas').addEventListener('pointermove',e=>{const s=rgSlot(RG.sel);if(!s||
     const t=(Math.atan2(p[1]-bl[1],p[0]-bl[0])-Math.atan2(d0[1],d0[0]))*180/Math.PI;rgAdjust([dx,dy,((t+540)%360)-180],RG.drag.first)}
   RG.drag.first=false});
 $('#rgCanvas').addEventListener('pointerup',()=>{if(RG.bdrag){const d=RG.bdrag;RG.bdrag=null;if(d.moved)rgBridges(rgSlot(RG.sel).bridges.slice())}RG.drag=null;rgDraw()});
-async function rgBridges(list){try{RG.info=await post('/api/reg/bridges',{bridges:list});rgPaint()}catch(e){say('Bridges: '+(e.message||e),'err');rgLoad(true)}}
+async function rgBridges(list){try{RG.info=await post('/api/reg/bridges',{slot:RG.sel,bridges:list});rgPaint()}catch(e){say('Bridges: '+(e.message||e),'err');rgLoad(true)}}
 $('#rgBEdit').onchange=()=>{RG.bsel=null;rgPaint()};
 for(const [q,key] of [['#rgBL','l'],['#rgBW','w']])$(q).addEventListener('change',()=>{const v=+$(q).value;if(!(v>0))return;RG.nb={l:+$('#rgBL').value,w:+$('#rgBW').value};
   const s=rgSlot(RG.sel);if(!s||!RG.bsel)return;const br=s.bridges.map(b=>b.id===RG.bsel?{...b,[key]:v}:b);rgBridges(br)});
 $('#rgBDel').onclick=()=>{const s=rgSlot(RG.sel);if(!s||!RG.bsel)return;const br=s.bridges.filter(b=>b.id!==RG.bsel);RG.bsel=null;rgBridges(br)};
 // slot choice (pills here, Align buttons on the grid tiles)
 document.addEventListener('click',e=>{const b=e.target.closest('[data-rgsel]');if(!b)return;RG.sel=+b.dataset.rgsel;RG.bsel=null;RG.view=null;rgPaint();rgCropGet();
-  if(b.closest('#g3Grid'))$('#rgCard').scrollIntoView({block:'start',behavior:'smooth'})});
+  if(b.closest('#g3Grid')){setMode('run');setTimeout(()=>$('#rgCard').scrollIntoView({block:'start',behavior:'smooth'}),300)}});
 $('#rgTPhoto').onchange=()=>{rgCropGet();rgDraw()};$('#rgTPath').onchange=rgDraw;
 const rgDo=async(what,fn)=>{RG.busy=true;try{await fn()}catch(e){say(what+': '+(e.message||e),'err')}finally{RG.busy=false}await rgLoad(true)};
 async function rgUndoDo(){await rgDo('Undo',async()=>{const j=await post('/api/reg/undo',{});say('Undid: '+j.undone,'ok')})}
@@ -2349,7 +2426,8 @@ $('#rgUndo').onclick=rgUndoDo;
 document.addEventListener('keydown',e=>{if(!$('#rgCard').offsetParent||/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))return;
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'&&!e.shiftKey){e.preventDefault();rgUndoDo()}
   else if((e.key==='Delete'||e.key==='Backspace')&&$('#rgBEdit').checked&&RG.bsel){e.preventDefault();$('#rgBDel').click()}});
-$('#rgCap').onclick=()=>rgDo('Photo',async()=>{say('Taking the photo…','ok');await post('/api/align/scan',{});await post('/api/reg/detect',{});RG.crop={};say('Photo taken, arrays found','ok')});
+$('#rgCap').onclick=()=>rgDo('Photo',async()=>{say('Taking the photo…','ok');await post('/api/align/scan',{});await post('/api/reg/detect',{});RG.crop={};
+  if(typeof RU!=='undefined'){try{RU.setup=await api('/api/run/setup');ruPaintSetup()}catch(e){}}say('Photo taken, arrays found','ok')});
 $('#rgDet').onclick=()=>rgDo('Find arrays',()=>post('/api/reg/detect',{}));
 $('#rgReset').onclick=()=>rgDo('Reset',()=>post('/api/reg/reset',{slot:RG.sel}));
 $('#rgResetAll').onclick=()=>{if(confirm('Put every slot back to what the camera found?'))rgDo('Reset',()=>post('/api/reg/reset',{all:true}))};
@@ -2362,6 +2440,88 @@ $('#rgReq').onchange=e=>rgDo('Setting',()=>post('/api/reg/settings',{require:e.t
 $('#rgG').onclick=()=>{const q=alZq();if(q===null)return;run('Corrected G-code',()=>alDownload('/api/reg/gcode'+q,'corrected.gcode'))};
 window.addEventListener('resize',()=>{RG.view=null;rgDraw()});
 setInterval(()=>{if(!document.hidden&&$('#rgCard').offsetParent)rgLoad()},4000);
+// ======== Run tab: setup, photo, check, run ========
+var RU={setup:null,img:null,full:[1,1],photoKey:null,z:1,ox:0,oy:0,mark:null,pan:null,status:null,timer:null};
+async function ruLoad(){try{RU.setup=await api('/api/run/setup')}catch(e){}ruPaintSetup();await rgLoad(true);ruPhoto();ruPaintMap();ruPaintRun();ruPoll()}
+function ruPaintSetup(){const s=RU.setup;if(!s)return;const c=s.camera;
+  const chk=(ok,t)=>`<span style="color:${ok?'#5ad65a':'#e0a030'}">${ok?'✓':'○'} ${t}</span>`;
+  $('#ruChecks').innerHTML=chk(c.ok,`camera${c.points?` (${c.points} pts)`:''}`)+chk(s.array.w>0,`array ${fmt(s.array.w,2)}×${fmt(s.array.h,2)} mm`)
+    +chk(s.slide.mm!=null,'slide height')+chk(s.slots.set===s.slots.of,`slot points ${s.slots.set}/${s.slots.of}`);
+  if(!RU.openedOnce){RU.openedOnce=true;$('#ruSetup').open=!(c.ok&&s.slide.mm!=null&&s.slots.set===s.slots.of)}
+  $('#ruCamSum').textContent=c.via==='old norm-point fit'?'· using an older fit from the slot corners; pairing new points replaces it'
+    :c.points?`· ${c.points} points`+(c.worst_mm!=null?`, worst ${fmt(c.worst_mm,2)} mm`:''):'· none yet';
+  $('#ruPts').innerHTML=c.list.map(p=>`<span style="display:inline-flex;gap:6px;align-items:center;margin:0 12px 4px 0">#${p.i+1} X ${fmt(p.mm[0],2)} Y ${fmt(p.mm[1],2)}${p.err_mm!=null?` · ${fmt(p.err_mm,2)} mm`:''} <button class="sm" data-rudel="${p.i}" title="Delete this point">×</button></span>`).join('')
+    +(c.warnings&&c.warnings.length?`<div class="bad">${esc(c.warnings.join('; '))}</div>`:'');
+  for(const [q,v] of [['#ruW',s.array.w],['#ruH',s.array.h]])if(document.activeElement!==$(q))$(q).value=v;
+  const m=s.array.measured;$('#ruMeas').textContent=m?`camera measures ${fmt(m[0],2)} × ${fmt(m[1],2)} mm`:'';$('#ruUseMeas').hidden=!m;
+  if(document.activeElement!==$('#ruSlide'))$('#ruSlide').value=s.slide.mm==null?'':s.slide.mm;
+  $('#ruSlideAbs').textContent=s.slide.abs!=null?`= Z ${fmt(s.slide.abs,3)}`:'not set';
+  $('#ruSlots').textContent=`Slot points (each array's lowest-X, lowest-Y corner on the printer): ${s.slots.set} of ${s.slots.of} set. Change them in the Autonomous tab (3 × 3 grid).`;
+  ruCamDraw()}
+// ---- camera photo for pairing marks (full-size px; the canvas only zooms)
+async function ruPhoto(){const a=RG.info;$('#ruPhotoInfo').textContent=a&&a.photo?`photo ${a.photo.time}`:'no photo yet';
+  const key=a&&a.photo?a.photo.scan_id+'|'+a.photo.time:null;$('#ruCamEmpty').hidden=!!key;
+  if(!key||key===RU.photoKey)return;RU.photoKey=key;
+  try{const p=await api('/api/reg/photo');RU.full=p.full;const im=new Image();im.onload=()=>{RU.img=im;ruCamFit()};im.src=p.image}catch(e){}}
+function ruCamSize(){const c=$('#ruCam'),r=$('#ruCamView').getBoundingClientRect(),d=window.devicePixelRatio||1;
+  if(c.width!==Math.round(r.width*d)||c.height!==Math.round(r.height*d)){c.width=Math.round(r.width*d);c.height=Math.round(r.height*d)}return{w:r.width,h:r.height,d}}
+function ruCamFit(){const v=ruCamSize();RU.z=Math.min(v.w/RU.full[0],v.h/RU.full[1]);RU.ox=(v.w-RU.full[0]*RU.z)/2;RU.oy=(v.h-RU.full[1]*RU.z)/2;ruCamDraw()}
+function ruCamDraw(){const c=$('#ruCam');if(!c.offsetParent)return;const v=ruCamSize(),x=c.getContext('2d');
+  x.setTransform(v.d,0,0,v.d,0,0);x.fillStyle='#111';x.fillRect(0,0,v.w,v.h);
+  x.setTransform(v.d*RU.z,0,0,v.d*RU.z,v.d*RU.ox,v.d*RU.oy);if(RU.img)x.drawImage(RU.img,0,0,RU.full[0],RU.full[1]);
+  const lw=1/RU.z,cross=(p,col,lab)=>{x.strokeStyle=col;x.lineWidth=2*lw;x.beginPath();x.moveTo(p[0]-12*lw,p[1]);x.lineTo(p[0]+12*lw,p[1]);x.moveTo(p[0],p[1]-12*lw);x.lineTo(p[0],p[1]+12*lw);x.stroke();
+    x.beginPath();x.arc(p[0],p[1],7*lw,0,7);x.stroke();if(lab){x.font=`bold ${14*lw}px sans-serif`;x.fillStyle=col;x.fillText(lab,p[0]+10*lw,p[1]-10*lw)}};
+  for(const p of (RU.setup&&RU.setup.camera.list)||[])if(p.view_px)cross(p.view_px,'#5ad65a','#'+(p.i+1));
+  if(RU.mark)cross(RU.mark,'#ff8a1e','new')}
+$('#ruCamFit').onclick=ruCamFit;
+$('#ruCamView').addEventListener('wheel',e=>{e.preventDefault();const r=$('#ruCamView').getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,f=Math.exp(-e.deltaY*0.0015);
+  const nz=Math.min(20,Math.max(0.02,RU.z*f));RU.ox=mx-(mx-RU.ox)*nz/RU.z;RU.oy=my-(my-RU.oy)*nz/RU.z;RU.z=nz;ruCamDraw()},{passive:false});
+$('#ruCamView').addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;RU.pan={x:e.clientX,y:e.clientY,ox:RU.ox,oy:RU.oy,moved:false};$('#ruCamView').setPointerCapture(e.pointerId)});
+$('#ruCamView').addEventListener('pointermove',e=>{if(!RU.pan)return;const dx=e.clientX-RU.pan.x,dy=e.clientY-RU.pan.y;if(Math.hypot(dx,dy)>4)RU.pan.moved=true;
+  if(RU.pan.moved){RU.ox=RU.pan.ox+dx;RU.oy=RU.pan.oy+dy;ruCamDraw()}});
+$('#ruCamView').addEventListener('pointerup',e=>{const p=RU.pan;RU.pan=null;if(!p||p.moved||!RU.img)return;const r=$('#ruCamView').getBoundingClientRect();
+  RU.mark=[(e.clientX-r.left-RU.ox)/RU.z,(e.clientY-r.top-RU.oy)/RU.z];$('#ruMark').textContent=`Mark at ${fmt(RU.mark[0],0)}, ${fmt(RU.mark[1],0)} px — now jog the tip onto it`;$('#ruPair').disabled=false;ruCamDraw()});
+$('#ruPair').onclick=()=>run('Camera point paired',async()=>{RU.setup=await post('/api/run/camera/pair',{x:RU.mark[0],y:RU.mark[1]});RU.mark=null;$('#ruPair').disabled=true;$('#ruMark').textContent='Paired. Click the next mark.';ruPaintSetup();rgLoad(true)});
+$('#ruPts').onclick=e=>{const b=e.target.closest('[data-rudel]');if(!b)return;run('Point deleted',async()=>{RU.setup=await post('/api/run/camera/delete',{index:+b.dataset.rudel});ruPaintSetup();rgLoad(true)})};
+$('#ruCamClear').onclick=()=>{if(confirm('Delete every camera point?'))run('Camera points cleared',async()=>{RU.setup=await post('/api/run/camera/delete',{all:true});ruPaintSetup();rgLoad(true)})};
+$('#ruArrSave').onclick=()=>run('Array size saved',async()=>{RU.setup=await post('/api/run/array',{w:+$('#ruW').value,h:+$('#ruH').value});ruPaintSetup();rgLoad(true)});
+$('#ruUseMeas').onclick=()=>{const m=RU.setup.array.measured;$('#ruW').value=m[0];$('#ruH').value=m[1];$('#ruArrSave').click()};
+$('#ruSlideSave').onclick=()=>run('Slide height saved',async()=>{await post('/api/zhome/heights',{slide_mm:+$('#ruSlide').value});RU.setup=await api('/api/run/setup');ruPaintSetup()});
+// ---- 3 x 3 map
+function ruPaintMap(){const a=RG.info;if(!a)return;
+  $('#ruMap').innerHTML=a.slots.map(s=>{const c=rgCol[s.status]||'#888',m=s.measure,sel=s.slot===RG.sel;
+    return `<button data-rgsel="${s.slot}" style="aspect-ratio:1.25;padding:8px;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;text-align:left;border:${sel?'2px solid var(--ink)':'1px solid var(--line)'};background:${s.status==='empty'?'transparent':c+'22'}">
+      <b style="font-size:20px">${s.slot}</b>
+      <span class="mono" style="font-size:11.5px;color:${c}">● ${esc(rgWord[s.status]||s.status)}</span>
+      <span class="mono muted" style="font-size:11px">${m?`${m.dx>=0?'+':''}${fmt(m.dx,2)}, ${m.dy>=0?'+':''}${fmt(m.dy,2)} mm · ${fmt(m.theta_deg,1)}°`:'&nbsp;'}</span></button>`}).join('')}
+// ---- run
+function ruConfirmed(){return ((RG.info&&RG.info.slots)||[]).filter(s=>s.confirmed).map(s=>s.slot)}
+function ruPaintRun(){const k=RG.sel,c=ruConfirmed(),st=RU.status,busy=st&&st.busy;
+  $('#ruRunOne').textContent=`Full routine · slot ${k}`;$('#ruScrubOne').textContent=`Scrub only · slot ${k}`;
+  $('#ruRunAll').textContent=`Full routine · all confirmed (${c.length})`;$('#ruScrubAll').textContent=`Scrub only · all confirmed (${c.length})`;
+  const sk=rgSlot(k),ok=sk&&sk.confirmed;
+  for(const q of ['#ruRunOne','#ruScrubOne'])$(q).disabled=busy||!ok;for(const q of ['#ruRunAll','#ruScrubAll'])$(q).disabled=busy||!c.length;
+  $('#ruStop').disabled=!busy;$('#ruStopAfter').hidden=!(st&&st.batch&&st.batch.running);
+  let t='';if(st){const b=st.batch,r=st.routine,s=st.scrub;
+    if(b.running)t=`Scrubbing slot ${b.current?b.current.slot:'–'} · done ${b.done.map(d=>d.slot).join(', ')||'none'}`+(b.queue.length?` · next ${b.queue.map(q=>q.slot).join(', ')}`:'');
+    else if(r.running){const cur=(r.steps||[]).find(x=>x.state==='running');t=`Full routine running${cur?' · '+cur.name:''}`}
+    else if(s.running)t=`Scrubbing · row ${s.row} of ${s.rows}`;
+    else{const err=b.error||r.error||s.error;t=err?'⚠ '+err:(b.done.length||r.finished||s.finished?'Finished.':'Idle.')}}
+  if(!ok&&!busy)t=(t?t+' · ':'')+`Slot ${k} isn't confirmed yet.`;
+  $('#ruStatus').textContent=t}
+async function ruPoll(){try{RU.status=await api('/api/run/status')}catch(e){}ruPaintRun();
+  clearTimeout(RU.timer);if(S.mode==='run')RU.timer=setTimeout(ruPoll,RU.status&&RU.status.busy?800:4000)}
+const ruGo=(what,msg,fn)=>{if(!confirm(msg+'\n\nThe swab will touch the glass. Keep a hand near E-STOP.'))return;run(what,async()=>{await fn();RU.status=await api('/api/run/status');ruPaintRun();ruPoll()})};
+$('#ruRunOne').onclick=()=>ruGo('Full routine',`Run the full routine on slot ${RG.sel}?`,()=>post('/api/routine3x3/run',{slots:[RG.sel]}));
+$('#ruScrubOne').onclick=()=>ruGo('Scrub',`Scrub slot ${RG.sel} with the swab already in the jaws?`,()=>post('/api/run/scrub',{slots:[RG.sel]}));
+$('#ruRunAll').onclick=()=>{const c=ruConfirmed();ruGo('Full routine',`Run the full routine on slots ${c.join(', ')}?`,()=>post('/api/routine3x3/run',{slots:c}))};
+$('#ruScrubAll').onclick=()=>{const c=ruConfirmed();ruGo('Scrub',`Scrub slots ${c.join(', ')} one after the other with the swab in the jaws?`,()=>post('/api/run/scrub',{slots:c}))};
+$('#ruStop').onclick=()=>run('Stop',async()=>{RU.status=await post('/api/run/stop',{});ruPaintRun()});
+$('#ruStopAfter').onclick=()=>run('Stop after this slot',async()=>{RU.status=await post('/api/run/stop',{after:true});ruPaintRun()});
+// sketch in depth / back to the shared pattern
+$('#rgSketch').onclick=()=>{const s=rgSlot(RG.sel);if(!s||!s.sid)return;window.open('/static/bridge_sketcher.html?substrate='+encodeURIComponent(s.sid),'_blank')};
+$('#rgShared').onclick=()=>{if(confirm(`Slot ${RG.sel} goes back to the shared Scrub tab pattern (its own sketch is removed; Undo brings it back).`))rgDo('Shared pattern',()=>post('/api/reg/shared',{slot:RG.sel}))};
+window.addEventListener('resize',()=>{if(S.mode==='run')ruCamDraw()});
 </script>
 </body>
 </html>

@@ -4345,10 +4345,10 @@ def _slot_scrub(k: int, force: bool = False) -> dict:
             raise HTTPException(409, f"Slot {k}: {why}. Review it in Array alignment and confirm (or turn off "
                                      "'require confirmed alignment').")
         mm_ = r["measure"]
-        s = regmod.corrected_settings(_scrub_settings(), ot, mm_["origin_actual"], mm_["theta_deg"],
+        s = regmod.corrected_settings(_slot_settings(k), ot, mm_["origin_actual"], mm_["theta_deg"],
                                       hub.machine.axes, float(z))
     else:
-        s = regmod.corrected_settings(_scrub_settings(), ot, ot, 0.0, hub.machine.axes, float(z))
+        s = regmod.corrected_settings(_slot_settings(k), ot, ot, 0.0, hub.machine.axes, float(z))
     s["start"] = {**s["start"], "ref": hub.guard.ref}
     return s
 
@@ -4947,8 +4947,28 @@ def _fresh(rec: dict | None, sc: dict | None) -> dict | None:
     return rec
 
 
-def _reg_area() -> tuple[float, float]:
-    a = scrubmod.merged(_scrub_settings())["area"]
+def _slot_pattern(k: int | None) -> dict | None:
+    """Slot k's own sketch (made in the bridge sketcher for its substrate S<k>),
+    if there is one drawn on the array; else None and the shared Scrub tab
+    pattern is used."""
+    if k is None:
+        return None
+    own = _align_settings()["patterns"].get(f"S{int(k)}")
+    return own if own and not _on_glass(own) and own.get("area") else None
+
+
+def _slot_settings(k: int | None) -> dict:
+    """The Scrub tab's settings with slot k's own size and bridges, if it has its own sketch."""
+    st = dict(_scrub_settings())
+    own = _slot_pattern(k)
+    if own:
+        st["area"] = {"w": float(own["area"]["w"]), "h": float(own["area"]["h"])}
+        st["bridges"] = [dict(b) for b in own.get("bridges") or []]
+    return st
+
+
+def _reg_area(k: int | None = None) -> tuple[float, float]:
+    a = scrubmod.merged(_slot_settings(k))["area"]
     return float(a["w"]), float(a["h"])
 
 
@@ -4961,13 +4981,17 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
 
     sc = sc if sc is not None else hub.align_scan
     cell = cell or next((c for c in _grid_plan()["cells"] if c["slot"] == k), None)
-    w, h = _reg_area()
+    w, h = _reg_area(k)
     axes = hub.machine.axes
     m = _master()
     auto = _fresh((m.get("slot_auto") or {}).get(str(k)), sc)
     man = _fresh((m.get("slot_clicks") or {}).get(str(k)), sc)
     conf = _fresh((m.get("slot_confirm") or {}).get(str(k)), sc)
     out: dict[str, Any] = {"slot": k, "theoretical": None, "auto": auto, "manual": man, "status": "empty"}
+    try:
+        out["sid"] = f"S{k}" if sc is not None and f"S{k}" in _ids(sc) else None    # its substrate in the scan
+    except Exception:                                                                 # noqa: BLE001
+        out["sid"] = None
     if cell is None or cell["corner"] is None:
         out["status"] = "no origin"
         return out
@@ -4982,11 +5006,14 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
           "ux": (np.asarray(to_machine(axes, S0[0], S0[1], 1.0, 0.0)) - S0).round(6).tolist(),
           "uy": (np.asarray(to_machine(axes, S0[0], S0[1], 0.0, 1.0)) - S0).round(6).tolist()}
     out["frame"] = {"original": fo, "corrected": None}
-    out["bridges"] = list(_scrub_settings().get("bridges") or [])
+    own_p = _slot_pattern(k)
+    out["pattern"] = {"own": bool(own_p), "name": (own_p or {}).get("name") or (f"S{k} sketch" if own_p else "Scrub tab"),
+                      "w": w, "h": h}
+    out["bridges"] = list(_slot_settings(k).get("bridges") or [])
     if preview:
         try:
             out["paths_mm"] = {"original": regmod.path_points(
-                regmod.corrected_settings(_scrub_settings(), ot, ot, 0.0, axes), axes), "corrected": None}
+                regmod.corrected_settings(_slot_settings(k), ot, ot, 0.0, axes), axes), "corrected": None}
         except scrubmod.ScrubError:
             out["paths_mm"] = None
     eff = {}
@@ -5027,7 +5054,7 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
         c4 = _view_to_mm(auto["corners4"], sc)
     meas = regmod.measure(ot, w, h, axes, mm[0], mm[1], c4)
     probs = regmod.check(meas, _reg_limits())
-    st = regmod.corrected_settings(_scrub_settings(), ot, mm[0], meas["theta_deg"], axes)
+    st = regmod.corrected_settings(_slot_settings(k), ot, mm[0], meas["theta_deg"], axes)
     if (st.get("start") or {}).get("z") is None:
         st["start"] = {**(st.get("start") or {}), "z": float(hub.machine.limits["z"][1])}
     probs += regmod.footprint_problems(st, hub.machine)
@@ -5056,7 +5083,7 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
                 return []
             return [{"kind": g["kind"], "a": vv[2 * i].round(2).tolist(), "b": vv[2 * i + 1].round(2).tolist()}
                     for i, g in enumerate(paths)]
-        base = regmod.corrected_settings(_scrub_settings(), ot, ot, 0.0, axes)
+        base = regmod.corrected_settings(_slot_settings(k), ot, ot, 0.0, axes)
         po, pc = regmod.path_points(base, axes), regmod.path_points(st, axes)
         out["preview"] = {"original": px(po), "corrected": px(pc)}
         out["paths_mm"] = {"original": po, "corrected": pc}
@@ -5079,8 +5106,16 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
     view = _view_image(sc)
     H, W = view.shape[:2]
     ot = np.asarray(cell["corner"], float)
-    w, h = _reg_area()
-    quad = _slot_cell_quad(k)
+    w, h = _reg_area(k)
+    quad = None
+    th_mm = regmod.theoretical_outline(ot, w, h, hub.machine.axes)
+    c_mm = th_mm.mean(0)
+    hx, hy = 0.52 * abs(GRID_COL_MM[0]), 0.52 * abs(GRID_ROW_MM[1])    # this slot's own mount, a bit wider
+    q_ = _mm_to_view(np.array([c_mm + [-hx, hy], c_mm + [hx, hy], c_mm + [hx, -hy], c_mm + [-hx, -hy]]), sc)
+    if q_ is not None:
+        quad = q_
+    else:
+        quad = _slot_cell_quad(k)
     if quad is None:
         th = _mm_to_view(regmod.theoretical_outline(ot, w, h, hub.machine.axes), sc)
         if th is None:
@@ -5250,6 +5285,8 @@ def _reg_snapshot(label: str) -> None:
     m = _master()
     st = {k: copy.deepcopy(m.get(k)) for k in ("slot_auto", "slot_clicks", "slot_confirm")}
     st["bridges"] = copy.deepcopy(_scrub_settings().get("bridges") or [])
+    st["area"] = copy.deepcopy((hub.cal.raw.get("scrub") or {}).get("area"))
+    st["patterns"] = copy.deepcopy((hub.cal.raw.get("alignment") or {}).get("patterns") or {})
     st["label"], st["at"] = label, time.strftime("%H:%M:%S")
     m["reg_undo"] = ((m.get("reg_undo") or []) + [st])[-REG_UNDO_MAX:]
     _save_master(m)
@@ -5272,6 +5309,12 @@ def reg_undo() -> dict:
     _save_master(m)
     if (_scrub_settings().get("bridges") or []) != st.get("bridges"):
         _patch_calibration({"scrub": {"bridges": st.get("bridges") or []}})
+    if st.get("area") and (hub.cal.raw.get("scrub") or {}).get("area") != st["area"]:
+        _patch_calibration({"scrub": {"area": st["area"]}})
+    if "patterns" in st and ((hub.cal.raw.get("alignment") or {}).get("patterns") or {}) != st["patterns"]:
+        raw = dict(hub.cal.raw.get("alignment") or {})
+        raw["patterns"] = st["patterns"]
+        _patch_calibration({"alignment": raw})
     return {**reg_info(), "undone": st.get("label")}
 
 
@@ -5299,7 +5342,7 @@ def reg_adjust(payload: dict) -> dict:
     if payload.get("undo_point", True):
         _reg_snapshot(f"adjust slot {k}")
     ot = np.asarray(cell["corner"], float)
-    w, h = _reg_area()
+    w, h = _reg_area(k)
     diag = regmod.theoretical_outline(ot, w, h, hub.machine.axes)[2] - ot
     bl = ot + [dx, dy]
     tr = bl + regmod.rot(th) @ diag
@@ -5316,9 +5359,33 @@ def reg_bridges(payload: dict) -> dict:
         bridges = scrubmod.clean_bridges(payload.get("bridges") or [])
     except (scrubmod.ScrubError, TypeError, ValueError) as exc:
         raise HTTPException(400, str(exc)) from exc
+    k = payload.get("slot")
+    own = _slot_pattern(int(k)) if k else None
     if payload.get("undo_point", True):
-        _reg_snapshot("edit bridges")
-    _patch_calibration({"scrub": {"bridges": bridges}})
+        _reg_snapshot(f"edit slot {k}'s bridges" if own else "edit bridges")
+    if own:
+        raw = dict(hub.cal.raw.get("alignment") or {})
+        pats = dict(raw.get("patterns") or {})
+        pats[f"S{int(k)}"] = {**own, "bridges": bridges}
+        raw["patterns"] = pats
+        _patch_calibration({"alignment": raw})
+    else:
+        _patch_calibration({"scrub": {"bridges": bridges}})
+    return reg_info()
+
+
+@app.post("/api/reg/shared")
+def reg_use_shared(payload: dict) -> dict:
+    """Slot k goes back to the shared Scrub tab pattern (its own sketch is removed)."""
+    k = int(payload.get("slot") or 0)
+    if not _slot_pattern(k):
+        return reg_info()
+    _reg_snapshot(f"slot {k} back to the shared pattern")
+    raw = dict(hub.cal.raw.get("alignment") or {})
+    pats = dict(raw.get("patterns") or {})
+    pats.pop(f"S{k}", None)
+    raw["patterns"] = pats
+    _patch_calibration({"alignment": raw})
     return reg_info()
 
 
@@ -5333,7 +5400,7 @@ def reg_crop(slot: int, margin: float = 6.0, width: int = 900) -> dict:
     cell = next((c for c in _grid_plan()["cells"] if c["slot"] == slot), None)
     if cell is None or cell["corner"] is None:
         raise HTTPException(400, f"Slot {slot} has no theoretical origin.")
-    w, h = _reg_area()
+    w, h = _reg_area(slot)
     th = regmod.theoretical_outline(np.asarray(cell["corner"], float), w, h, hub.machine.axes)
     (x0, y0), (x1, y1) = th.min(0) - margin, th.max(0) + margin
     ppm = max(4.0, min(80.0, width / (x1 - x0)))
@@ -5341,11 +5408,177 @@ def reg_crop(slot: int, margin: float = 6.0, width: int = 900) -> dict:
     u, v = np.meshgrid(np.arange(W) + 0.5, np.arange(H) + 0.5)
     pts = np.c_[x0 + u.ravel() / ppm, y1 - v.ravel() / ppm]
     q = _mm_to_view(pts, sc)
+    approx = False
     if q is None:
-        raise HTTPException(409, "The camera isn't calibrated yet, so the photo can't be lined up with millimetres.")
+        # no camera points yet: line the photo up roughly from the slot grid, taking
+        # this slot's grid box as its mount (one mount spacing square, centred on the array)
+        quad = _slot_cell_quad(slot)
+        if quad is None:
+            raise HTTPException(409, "Pair the camera points (Setup) or set the slot grid to see the photo here.")
+        c = th.mean(0)
+        hx, hy = abs(GRID_COL_MM[0]) / 2, abs(GRID_ROW_MM[1]) / 2
+        box = np.float32([c + [-hx, hy], c + [hx, hy], c + [hx, -hy], c + [-hx, -hy]])
+        Hm = cv2.getPerspectiveTransform(box, np.float32(quad))
+        q = cv2.perspectiveTransform(pts.reshape(1, -1, 2).astype(np.float64), Hm)[0]
+        approx = True
     mx, my = q[:, 0].reshape(H, W).astype(np.float32), q[:, 1].reshape(H, W).astype(np.float32)
     img = cv2.remap(_view_image(sc), mx, my, cv2.INTER_LINEAR, borderValue=(20, 20, 20))
-    return {"image": _jpeg(cv2.cvtColor(img, cv2.COLOR_RGB2BGR), 88), "bounds": [x0, y0, x1, y1]}
+    return {"image": _jpeg(cv2.cvtColor(img, cv2.COLOR_RGB2BGR), 88), "bounds": [x0, y0, x1, y1], "approx": approx}
+
+
+# ---------- Run tab: everything in one place ----------
+
+def _run_setup() -> dict:
+    """What is set up and what is missing, in the order the Run tab asks for it."""
+    import numpy as np
+
+    pts = _camera_points()
+    axes_fit, warn = _camera_axes()
+    n = len(pts.get("points_px") or [])
+    cam = {"points": n, "ok": _cam_fit() is not None or axes_fit is not None,
+           "via": "old norm-point fit" if _cam_fit() is not None else ("camera points" if axes_fit is not None else None),
+           "list": []}
+    rep = axes_fit.report() if axes_fit is not None else {}
+    errs = rep.get("errors_mm") or []
+    cam["worst_mm"] = round(max(errs), 3) if errs else None
+    cam["warnings"] = rep.get("warnings") or ([warn] if warn and n else [])
+    sc = hub.align_scan
+    for i, (p, m) in enumerate(zip(pts.get("points_px") or [], pts.get("points_mm") or [])):
+        v = None
+        if sc is not None and list(pts.get("photo_size") or []) == list(sc["rgb"].shape[1::-1]):
+            v = corrmod.get_correction(tuple(pts["photo_size"])).to_corrected([p])[0].round(1).tolist()
+        cam["list"].append({"i": i, "view_px": v, "mm": m, "err_mm": errs[i] if i < len(errs) else None})
+    w, h = _reg_area()
+    measured = []
+    m_ = _master()
+    for k, rec in (m_.get("slot_auto") or {}).items():
+        rec = _fresh(rec, sc)
+        if rec and rec.get("corners4"):
+            c = _view_to_mm(rec["corners4"], sc)
+            if c is not None:
+                measured.append([float(np.linalg.norm(c[1] - c[0])), float(np.linalg.norm(c[3] - c[0]))])
+    meas = np.median(np.array(measured), 0).round(2).tolist() if measured else None
+    plan = _grid_plan()
+    zs = _zhome_settings()
+    return {"camera": cam,
+            "array": {"w": w, "h": h, "measured": meas, "bridges": len(_scrub_settings().get("bridges") or [])},
+            "slots": {"set": sum(1 for c in plan["cells"] if c["corner"] is not None), "of": len(plan["cells"])},
+            "slide": {"mm": zs.get("slide_mm"), "abs": zhomemod.absolute(zs, "slide_mm")}}
+
+
+@app.get("/api/run/setup")
+def run_setup() -> dict:
+    return _run_setup()
+
+
+@app.post("/api/run/camera/pair")
+def run_camera_pair(payload: dict) -> dict:
+    """Pair a mark clicked on the last photo (full-size straightened px) with
+    where the tool tip is now. New camera points replace any older fit."""
+    sc = _scan_or_400()
+    view = _view_image(sc)
+    H, W = view.shape[:2]
+    try:
+        px = [float(payload["x"]), float(payload["y"])]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(400, "x and y in photo px") from exc
+    m = _master()
+    if m.pop("cam_fit", None) is not None:          # an older calibration would otherwise win
+        _save_master(m)
+    align_teach({"px": px, "view": "corrected", "image_size": [W, H]})
+    if hub.align_scan:
+        _render_scan(hub.align_scan)
+    return _run_setup()
+
+
+@app.post("/api/run/camera/delete")
+def run_camera_delete(payload: dict) -> dict:
+    m = _master()
+    if m.pop("cam_fit", None) is not None:
+        _save_master(m)
+    align_teach_delete(payload)
+    return _run_setup()
+
+
+@app.post("/api/run/array")
+def run_array(payload: dict) -> dict:
+    """The array's real size (w along the pattern's x, h along its y), saved
+    as the Scrub tab's pattern size."""
+    hub.require_idle()
+    try:
+        w, h = float(payload["w"]), float(payload["h"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(400, "w and h in mm") from exc
+    if not (1.0 <= w <= 100.0 and 1.0 <= h <= 100.0):
+        raise HTTPException(400, "the array must be 1 to 100 mm on each side")
+    _reg_snapshot("array size")
+    _patch_calibration({"scrub": {"area": {"w": round(w, 3), "h": round(h, 3)}}})
+    return _run_setup()
+
+
+@app.post("/api/run/scrub")
+def run_scrub_slots(payload: dict) -> dict:
+    """Scrub only (swab already in the jaws) on the given slots, one after the
+    other, each on its confirmed, corrected position. Every slot is checked
+    before anything moves."""
+    hub.require_idle()
+    want = [int(v) for v in (payload.get("slots") or [])]
+    if not want:
+        raise HTTPException(400, "No slot chosen.")
+    jobs = []
+    for k in want:
+        try:
+            jobs.append({"slot": k, "sid": f"slot {k}", "st": _slot_scrub(k, bool(payload.get("force")))})
+        except HTTPException as exc:
+            raise HTTPException(exc.status_code, f"Slot {k}: {exc.detail}") from exc
+    b = _BATCH
+    b.__init__()
+    b.running, b.mode, b.queue = True, "scrub", jobs[:]
+
+    def run() -> None:
+        try:
+            while b.queue and not b.stop:
+                job = b.queue.pop(0)
+                b.current = {"slot": job["slot"], "sid": job["sid"]}
+                t = hub.scrub.start(job["st"], hub.guard.ref, hub.guard.floor)
+                t.join()
+                err = getattr(hub.scrub.status, "error", None) or None
+                b.done.append({"slot": job["slot"], "sid": job["sid"], "error": err})
+                if err:
+                    b.error = f"Slot {job['slot']}: {err}"
+                    break
+            if b.stop and not b.error:
+                b.error = "Stopped" + (f" before slot {b.queue[0]['slot']}" if b.queue else "")
+        except Exception as exc:                 # noqa: BLE001
+            b.error = str(exc) or type(exc).__name__
+        finally:
+            b.current, b.running = None, False
+
+    hub.thread = threading.Thread(target=run, daemon=True, name="run-scrub-slots")
+    hub.thread.start()
+    return run_status()
+
+
+@app.get("/api/run/status")
+def run_status() -> dict:
+    r2 = hub.routine2.status.as_dict()
+    sc_ = hub.scrub.status.as_dict()
+    busy = bool(hub.thread is not None and hub.thread.is_alive())
+    return {"busy": busy, "routine": r2, "scrub": sc_, "batch": _BATCH.as_dict()}
+
+
+@app.post("/api/run/stop")
+def run_stop(payload: dict | None = None) -> dict:
+    """Stop now, or {after: true}: once the slot being worked on is done."""
+    after = bool((payload or {}).get("after"))
+    _BATCH.stop = True
+    if not after:
+        for r in (hub.routine2, hub.routine, hub.scrub):
+            try:
+                r.stop()
+            except Exception:                    # noqa: BLE001
+                pass
+    return run_status()
 
 
 @app.post("/api/reg/settings")
