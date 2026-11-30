@@ -183,36 +183,47 @@ def view_order(corners_view: np.ndarray) -> np.ndarray:
     return c[np.argsort(np.arctan2(c[:, 1] - m[1], c[:, 0] - m[0]))]   # -135, -45, 45, 135 deg
 
 
-def join_split(found: list[np.ndarray], gap_frac: float = 0.2) -> list[np.ndarray]:
+def join_split(found: list[np.ndarray], gap_frac: float = 0.1, band: float = 0.85) -> list[np.ndarray]:
     """One array is sometimes found as two pieces, split where its fingers
-    pause for a bridge (or found whole AND as a piece). Join any two finds
-    whose combined rectangle is barely bigger than the two of them: a thin gap
-    between side-by-side pieces, or one inside the other. Arrays in different
-    slots are far apart, so their combined rectangle is mostly empty and they
-    stay apart."""
+    pause for a bridge (or found whole AND as a piece). Join two finds only if
+    they lie in the same band (they cover the same span across the split, like
+    the two halves of one comb) and the gap between them is small (under
+    gap_frac of the joined length) or they overlap. A clamp, a sticker or the
+    array in the next slot does not line up like that, so it stays apart."""
     import cv2
 
-    def area(c: np.ndarray) -> float:
-        return float(abs(cv2.contourArea(np.float32(c))))
+    def rect_axes(c: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        (_, _), (w, h), ang = cv2.minAreaRect(np.float32(c))
+        t = np.radians(ang)
+        u, v = np.array([np.cos(t), np.sin(t)]), np.array([-np.sin(t), np.cos(t)])
+        return (u, v) if w >= h else (v, u)
+
+    def span(c: np.ndarray, ax: np.ndarray) -> tuple[float, float]:
+        p = c @ ax
+        return float(p.min()), float(p.max())
+
     out = [np.asarray(c, np.float64).reshape(4, 2) for c in found]
     changed = True
     while changed and len(out) > 1:
         changed = False
         for i in range(len(out)):
             for j in range(i + 1, len(out)):
-                pts = np.float32(np.r_[out[i], out[j]])
-                rect = cv2.minAreaRect(pts)
-                u = float(rect[1][0] * rect[1][1])
-                big = max(area(out[i]), area(out[j]))
-                if u <= 0:
+                a_, b_ = out[i], out[j]
+                pts = np.float32(np.r_[a_, b_])
+                u, v = rect_axes(pts)                      # u: along the joined length, v: across it
+                (a0, a1), (b0, b1) = span(a_, v), span(b_, v)
+                ov = min(a1, b1) - max(a0, b0)
+                if ov < band * (a1 - a0) or ov < band * (b1 - b0):
+                    continue                               # not the same band
+                (p0, p1), (q0, q1) = span(a_, u), span(b_, u)
+                length = max(p1, q1) - min(p0, q0)
+                gap = max(q0 - p1, p0 - q1, 0.0)
+                if length <= 0 or gap > gap_frac * length:
                     continue
-                inter, _ = cv2.intersectConvexConvex(np.float32(out[i]), np.float32(out[j]))
-                covered = area(out[i]) + area(out[j]) - float(inter)
-                if (u - covered) / u <= gap_frac and u >= big:
-                    merged = view_order(cv2.boxPoints(rect))
-                    out = [c for k, c in enumerate(out) if k not in (i, j)] + [merged]
-                    changed = True
-                    break
+                merged = view_order(cv2.boxPoints(cv2.minAreaRect(pts)))
+                out = [c for k, c in enumerate(out) if k not in (i, j)] + [merged]
+                changed = True
+                break
             if changed:
                 break
     return out

@@ -5057,6 +5057,11 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
           "ux": (np.asarray(to_machine(axes, S0[0], S0[1], 1.0, 0.0)) - S0).round(6).tolist(),
           "uy": (np.asarray(to_machine(axes, S0[0], S0[1], 0.0, 1.0)) - S0).round(6).tolist()}
     out["frame"] = {"original": fo, "corrected": None}
+    out["seen_mm"] = None
+    if auto and auto.get("corners4"):
+        c4m = _view_to_mm(auto["corners4"], sc)
+        if c4m is not None:
+            out["seen_mm"] = [round(float(np.linalg.norm(c4m[1] - c4m[0])), 2), round(float(np.linalg.norm(c4m[3] - c4m[0])), 2)]
     own_p = _slot_pattern(k)
     out["pattern"] = {"own": bool(own_p), "name": (own_p or {}).get("name") or (f"S{k} sketch" if own_p else "Scrub tab"),
                       "w": w, "h": h}
@@ -5588,6 +5593,45 @@ def run_camera_delete(payload: dict) -> dict:
     if hub.align_scan:
         reg_detect({})
     return _run_setup()
+
+
+@app.get("/api/run/debug")
+def run_debug() -> dict:
+    """Every number between the camera and the printer, to find where they disagree."""
+    import numpy as np
+
+    sc = hub.align_scan
+    pts = _camera_points()
+    axes_fit, warn = _camera_axes()
+    out: dict[str, Any] = {
+        "camera_points": {"photo_size": pts.get("photo_size"), "px": pts.get("points_px"), "mm": pts.get("points_mm"),
+                          "fit": axes_fit.report() if axes_fit else None, "error": warn,
+                          "mm_per_view_px": None},
+        "old_norm_fit": _master().get("cam_fit") is not None,
+        "photo": None, "slot_points": {c["slot"]: c["corner"] for c in _grid_plan()["cells"]},
+        "scrub_area": _scrub_settings().get("area"),
+        "slot_patterns": {k: (v.get("area"), v.get("drawn_on"), v.get("frame"))
+                          for k, v in (_align_settings()["patterns"] or {}).items()},
+    }
+    if sc is not None:
+        view = _view_image(sc)
+        out["photo"] = {"original_size": list(sc["rgb"].shape[1::-1]), "view_size": list(view.shape[1::-1]),
+                        "scan_id": sc.get("scan_id"), "time": sc.get("time")}
+        q = _view_to_mm([[1000, 1000], [1100, 1000]], sc)
+        if q is not None:
+            out["camera_points"]["mm_per_view_px"] = round(float(np.linalg.norm(q[1] - q[0]) / 100), 5)
+        finds = []
+        for i, v in enumerate(sc.get("views") or []):
+            v = np.asarray(v, float)
+            m = _view_to_mm(v, sc)
+            finds.append({"id": _ids(sc)[i] if i < len(_ids(sc)) else i,
+                          "px_size": [round(float(np.linalg.norm(v[1] - v[0])), 1), round(float(np.linalg.norm(v[3] - v[0])), 1)],
+                          "px_centre": v.mean(0).round(1).tolist(),
+                          "mm_size": None if m is None else [round(float(np.linalg.norm(m[1] - m[0])), 2),
+                                                             round(float(np.linalg.norm(m[3] - m[0])), 2)],
+                          "mm_corners": None if m is None else m.round(2).tolist()})
+        out["finds"] = finds
+    return out
 
 
 @app.get("/api/run/tip")

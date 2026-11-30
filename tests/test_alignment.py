@@ -409,3 +409,5 @@ def test_an_array_split_at_its_bridge_gap_is_joined_but_neighbours_stay_apart():
     assert len(j) == 1 and np.ptp(j[0][:, 0]) == 250 and np.ptp(j[0][:, 1]) == 200
     assert len(join_split([R(0, 0, 250, 200), R(130, 0, 250, 200)])) == 1  # whole and a half
     assert len(join_split([R(0, 0, 250, 200), R(560, 0, 810, 200)])) == 2  # arrays in neighbouring slots
+    assert len(join_split([R(0, 0, 250, 200), R(60, -70, 190, -10)])) == 2  # a clamp just above
+    assert len(join_split([R(0, 0, 250, 200), R(255, 20, 300, 180)])) == 2  # a shorter part just beside
