@@ -385,3 +385,14 @@ def test_caution_stickers_are_not_arrays(width):
         x0, y0, x1, y1 = [v * f for v in box]
         label = el.Array(np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]), (0, 0), 0)
         assert not el.is_electrode_array(rgb, label, el.ElectrodeParams())
+
+
+def test_an_array_found_twice_whole_and_half_counts_once():
+    import numpy as np
+
+    from papa.ops.alignment import _drop_overlaps
+    whole = np.array([[0, 0], [100, 0], [100, 80], [0, 80]], float)
+    half = np.array([[50, 0], [100, 0], [100, 80], [50, 80]], float)      # its right-hand fingers
+    other = np.array([[200, 0], [300, 0], [300, 80], [200, 80]], float)   # a different array
+    kept = _drop_overlaps([half, whole, other])
+    assert len(kept) == 2 and any(np.allclose(k, whole) for k in kept) and any(np.allclose(k, other) for k in kept)

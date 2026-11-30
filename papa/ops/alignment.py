@@ -183,6 +183,30 @@ def view_order(corners_view: np.ndarray) -> np.ndarray:
     return c[np.argsort(np.arctan2(c[:, 1] - m[1], c[:, 0] - m[0]))]   # -135, -45, 45, 135 deg
 
 
+def _drop_overlaps(found: list[np.ndarray], frac: float = 0.4) -> list[np.ndarray]:
+    """One array is sometimes found twice: whole, and again as a part of it
+    (e.g. one half of its fingers). Keep the larger; drop any find that lies
+    mostly (more than `frac` of its own area) inside a larger one."""
+    import cv2
+
+    def area(c: np.ndarray) -> float:
+        return float(abs(cv2.contourArea(np.float32(c))))
+    keep: list[np.ndarray] = []
+    for c in sorted(found, key=area, reverse=True):
+        a = area(c)
+        if a <= 0:
+            continue
+        inside = False
+        for k in keep:
+            inter, _ = cv2.intersectConvexConvex(np.float32(c), np.float32(k))
+            if inter > frac * a:
+                inside = True
+                break
+        if not inside:
+            keep.append(c)
+    return keep
+
+
 def find(rgb: np.ndarray, params: elec.ElectrodeParams | None = None,
          corrected: np.ndarray | None = None) -> list[np.ndarray]:
     """Every array in one camera photo, as corrected-view corners (TL, TR, BR,
@@ -193,7 +217,7 @@ def find(rgb: np.ndarray, params: elec.ElectrodeParams | None = None,
     if not corr.supported(size):
         raise ValueError(f"no lens calibration for {size[0]} x {size[1]} frames")
     view = corrected if corrected is not None else corr.get_correction(size).correct_image(rgb)
-    found = [view_order(f.corners) for f in elec.detect(view, params)]
+    found = _drop_overlaps([view_order(f.corners) for f in elec.detect(view, params)])
     if not found:
         return []
     row = 0.5 * float(np.median([np.linalg.norm(c[2] - c[1]) for c in found]))
