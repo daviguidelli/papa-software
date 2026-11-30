@@ -5068,6 +5068,7 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
         c4m = _view_to_mm(auto["corners4"], sc)
         if c4m is not None:
             out["seen_mm"] = [round(float(np.linalg.norm(c4m[1] - c4m[0])), 2), round(float(np.linalg.norm(c4m[3] - c4m[0])), 2)]
+            out["seen_outline"] = c4m.round(4).tolist()          # the copper's 4 corners as the camera found them
     own_p = _slot_pattern(k)
     out["pattern"] = {"own": bool(own_p), "name": (own_p or {}).get("name") or (f"S{k} sketch" if own_p else "Scrub tab"),
                       "w": w, "h": h, "sketch_size": [own_p["area"]["w"], own_p["area"]["h"]] if own_p else None}

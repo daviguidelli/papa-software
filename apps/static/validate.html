@@ -391,6 +391,7 @@
             <div class="row rgLegend" style="gap:14px;flex-wrap:wrap;margin-top:8px;font-size:12.5px">
               <span><i style="border-top:2px dashed #888"></i>should be</span>
               <span><i style="border-top:3px solid #3f9f4f"></i>actual array</span>
+              <span><i style="border-top:2px dotted #e0a020"></i>camera found</span>
               <span><b style="color:#d23c32">●</b> origin</span><span><b style="color:#3f9f4f">●</b> drag to move</span><span><b style="color:#3366e0">●</b> drag to turn</span>
               <span><i style="width:12px;height:8px;background:rgba(51,102,224,.35);border:1px solid #3366e0"></i>bridge</span>
               <label><input type="checkbox" id="rgTPhoto" checked> photo</label>
@@ -2372,6 +2373,8 @@ function rgDraw(){const c=$('#rgCanvas');if(!c||!c.offsetParent)return;const r=c
   if(showPath)path(P.original,'#9a9a9a',1.3,[5,4]);
   // where it is
   if(s.actual_outline){poly(s.actual_outline,'#3f9f4f',2.4,null,'rgba(63,159,79,.07)');if(showPath)path(P.corrected,'#3f9f4f',2)}
+  // the copper's edges exactly as the camera found them
+  if(s.seen_outline&&$('#rgTPhoto').checked)poly(s.seen_outline,'#e0a020',1.6,[3,3]);
   // bridges, on the actual array if known
   const fr=(s.frame&&(s.frame.corrected||s.frame.original));
   if(fr)for(const b of (s.bridges||[])){const q=rgBridgePoly(fr,b);poly(q,'#3366e0',b.id===RG.bsel?2.6:1.4,null,'rgba(51,102,224,.30)')}
