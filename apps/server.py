@@ -5588,6 +5588,52 @@ def run_camera_delete(payload: dict) -> dict:
     return _run_setup()
 
 
+@app.get("/api/run/tip")
+def run_tip() -> dict:
+    """Where the software thinks the tool tip is on the last photo (full-size px)."""
+    p = hub.printer.position()
+    sc = hub.align_scan
+    if sc is None or not all(a in p.homed for a in "xy"):
+        return {"px": None, "mm": [p.x, p.y]}
+    q = _mm_to_view([[p.x, p.y]], sc)
+    return {"px": None if q is None else q[0].round(1).tolist(), "mm": [round(p.x, 3), round(p.y, 3)]}
+
+
+@app.post("/api/run/goto")
+def run_goto(payload: dict) -> dict:
+    """Move the tip just above a point clicked on the photo, to see whether the
+    camera calibration sends the printer where the photo shows. Lifts first
+    (never lowers), then moves X and Y. {x, y} full-size photo px; hover_mm
+    above the slide height (default 3)."""
+    hub.require_idle()
+    sc = _scan_or_400()
+    try:
+        px = [float(payload["x"]), float(payload["y"])]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(400, "x and y in photo px") from exc
+    mm = _view_to_mm([px], sc)
+    if mm is None:
+        raise HTTPException(409, "Pair at least 2 camera points first.")
+    x, y = float(mm[0][0]), float(mm[0][1])
+    p = hub.printer.position()
+    if not all(a in p.homed for a in "xy"):
+        raise HTTPException(400, "Home X and Y first.")
+    z = None
+    if "z" in p.homed:
+        slide = zhomemod.absolute(_zhome_settings(), "slide_mm")
+        hover = max(0.5, min(50.0, float(payload.get("hover_mm", 3.0))))
+        z = max(p.z, slide + hover) if slide is not None else p.z
+        z = min(z, float(hub.machine.limits["z"][1]))
+    elif not payload.get("z_unknown_ok"):
+        raise HTTPException(409, "Z is not known: raise it by hand so the tip is clear, then confirm to move X and Y only.")
+    if not hub.machine.in_limits(x, y, z if z is not None else hub.machine.limits["z"][1]):
+        raise HTTPException(400, f"X {x:.2f} Y {y:.2f} is outside the machine limits.")
+    if z is not None and p.z < z - 1e-6:
+        hub.printer.move(z=z, speed_mm_s=min(float(hub.machine.speeds.get("z_lift", 10.0)), 10.0))
+    hub.printer.move(x=x, y=y, speed_mm_s=float(payload.get("speed_mm_s", 30.0)))
+    return {"x": round(x, 3), "y": round(y, 3), "z": z}
+
+
 @app.post("/api/run/array")
 def run_array(payload: dict) -> dict:
     """The array's real size (w along the pattern's x, h along its y), saved

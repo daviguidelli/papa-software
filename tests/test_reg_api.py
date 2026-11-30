@@ -266,3 +266,14 @@ def test_a_paired_slot_corner_is_exactly_that_slots_origin_on_the_photo(reg):
     assert back == pytest.approx([x, y], abs=0.3)
     s = reg.get("/api/run/setup").json()["camera"]
     assert s["photo_right"] in ("+X", "-X", "+Y", "-Y")
+
+
+def test_tip_on_the_photo_and_move_above_a_clicked_point(reg):
+    srv = reg.server
+    x, y = px(reg, NORMS[7])
+    r = reg.post("/api/run/goto", json={"x": x, "y": y})
+    assert r.status_code == 200, r.text
+    p = srv.hub.printer.position()
+    assert [p.x, p.y] == pytest.approx(list(NORMS[7]), abs=0.05) and p.z >= 39.0
+    t = reg.get("/api/run/tip").json()
+    assert t["px"] == pytest.approx([x, y], abs=1.0)
