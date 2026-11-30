@@ -4694,6 +4694,49 @@ def _cam_fit() -> Any:
     return None if not f else np.asarray(f["A"], float)
 
 
+_RESID_CACHE: dict = {}
+
+
+def _cam_resid() -> Any:
+    """What the camera fit leaves over at each taught point (true mm - fitted mm),
+    with where it is: [(mm, residual)]. Used so every taught point maps exactly
+    onto its own printer position (a saved slot corner clicked on the photo is
+    then exactly that slot's origin), with the correction fading out away from
+    the points."""
+    import numpy as np
+
+    pts = _camera_points()
+    key = repr((pts.get("points_px"), pts.get("points_mm"), pts.get("photo_size")))
+    if key in _RESID_CACHE:
+        return _RESID_CACHE[key]
+    axes_fit, _ = _camera_axes()
+    out = None
+    if axes_fit is not None and len(pts.get("points_px") or []) >= 3:
+        c = corrmod.get_correction(tuple(pts["photo_size"]))
+        fit = axes_fit.plate_to_mm(c.to_plate(pts["points_px"]))
+        true = np.asarray(pts["points_mm"], float)
+        out = (true, true - fit)
+    _RESID_CACHE.clear()
+    _RESID_CACHE[key] = out
+    return out
+
+
+def _resid_at(mm: Any) -> Any:
+    """The fit's leftover at printer positions mm: inverse-distance weighted from
+    the taught points, exact at each of them, fading to 0 far away (60 mm)."""
+    import numpy as np
+
+    r = _cam_resid()
+    mm = np.asarray(mm, float).reshape(-1, 2)
+    if r is None:
+        return np.zeros_like(mm)
+    P, R = r
+    d2 = ((mm[:, None, :] - P[None, :, :]) ** 2).sum(-1)
+    w = 1.0 / (d2 + 1e-6)
+    w0 = 1.0 / 60.0 ** 2                                  # weight of "no correction" far from every point
+    return (w @ R) / (w.sum(1) + w0)[:, None]
+
+
 def _view_to_mm(pts: Any, sc: dict | None = None) -> Any:
     """View px -> printer mm: the slot-corner calibration if made, else the
     camera points, else None."""
@@ -4708,7 +4751,8 @@ def _view_to_mm(pts: Any, sc: dict | None = None) -> Any:
     if axes_fit is None or sc is None:
         return None
     c = corrmod.get_correction(sc["rgb"].shape[1::-1])
-    return axes_fit.plate_to_mm(c.corrected_to_plate(pts))
+    mm = axes_fit.plate_to_mm(c.corrected_to_plate(pts))
+    return mm + _resid_at(mm)
 
 
 def _mm_to_view(pts: Any, sc: dict | None = None) -> Any:
@@ -4725,7 +4769,9 @@ def _mm_to_view(pts: Any, sc: dict | None = None) -> Any:
     if axes_fit is None or sc is None:
         return None
     c = corrmod.get_correction(sc["rgb"].shape[1::-1])
-    return (axes_fit.mm_to_plate(pts) - c._origin) / c._step
+    raw = pts - _resid_at(pts)
+    raw = pts - _resid_at(raw)                         # one more step: the correction is taken where it applies
+    return (axes_fit.mm_to_plate(raw) - c._origin) / c._step
 
 
 def _array_box(x: float, y: float) -> tuple[Any, Any]:
@@ -5447,6 +5493,12 @@ def _run_setup() -> dict:
     rep = axes_fit.report() if axes_fit is not None else {}
     errs = rep.get("errors_mm") or []
     cam["worst_mm"] = round(max(errs), 3) if errs else None
+    if axes_fit is not None:
+        c0 = corrmod.get_correction(tuple(pts["photo_size"]))
+        o = axes_fit.plate_to_mm(c0.corrected_to_plate(np.array([[1000.0, 1000.0], [1100.0, 1000.0], [1000.0, 1100.0]])))
+        rx, dy = o[1] - o[0], o[2] - o[0]
+        name = lambda v: ("+X" if v[0] > 0 else "-X") if abs(v[0]) >= abs(v[1]) else ("+Y" if v[1] > 0 else "-Y")
+        cam["photo_right"], cam["photo_down"] = name(rx), name(dy)
     cam["warnings"] = rep.get("warnings") or ([warn] if warn and n else [])
     sc = hub.align_scan
     for i, (p, m) in enumerate(zip(pts.get("points_px") or [], pts.get("points_mm") or [])):
@@ -5513,6 +5565,7 @@ def run_camera_pair(payload: dict) -> dict:
         align_teach({"px": px, "view": "corrected", "image_size": [W, H]})
     if hub.align_scan:
         _render_scan(hub.align_scan)
+        reg_detect({})                                 # find the arrays again with the new calibration
     return _run_setup()
 
 
@@ -5522,6 +5575,8 @@ def run_camera_delete(payload: dict) -> dict:
     if m.pop("cam_fit", None) is not None:
         _save_master(m)
     align_teach_delete(payload)
+    if hub.align_scan:
+        reg_detect({})
     return _run_setup()
 
 

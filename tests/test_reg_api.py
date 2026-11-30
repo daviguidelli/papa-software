@@ -253,3 +253,16 @@ def test_pair_a_clicked_corner_with_a_saved_slot_corner(reg):
     assert c["points"] == n0 + 1 and c["list"][-1]["mm"] == pytest.approx(list(NORMS[9]))
     assert c["list"][-1]["view_px"] == pytest.approx([x, y], abs=0.5)
     assert reg.post("/api/run/camera/pair", json={"x": x, "y": y, "slot": 42}).status_code == 400
+
+
+def test_a_paired_slot_corner_is_exactly_that_slots_origin_on_the_photo(reg):
+    srv = reg.server
+    x, y = px(reg, NORMS[9])
+    x, y = x + 4.0, y - 3.0                    # clicked a little off what the other points predict
+    assert reg.post("/api/run/camera/pair", json={"x": x, "y": y, "slot": 9}).status_code == 200
+    mm = srv._view_to_mm([[x, y]], srv.hub.align_scan)[0]
+    assert mm == pytest.approx(list(NORMS[9]), abs=1e-3)               # exactly the saved corner
+    back = srv._mm_to_view([NORMS[9]], srv.hub.align_scan)[0]
+    assert back == pytest.approx([x, y], abs=0.3)
+    s = reg.get("/api/run/setup").json()["camera"]
+    assert s["photo_right"] in ("+X", "-X", "+Y", "-Y")
