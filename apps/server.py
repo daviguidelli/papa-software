@@ -2380,7 +2380,18 @@ def align_slots_gcode(source: str, targets: str, z: float | None = None) -> Resp
 
 @app.get("/api/align/slots")
 def align_slots_get() -> dict:
-    return {"slots": _slots()}
+    return {"slots": _slots(), "drawn": _slots_drawn_frac()}
+
+
+def _slots_drawn_frac() -> list | None:
+    """The grid's 4 outer corners as fractions of the drawn scan picture
+    (top-left, top-right, bottom-right, bottom-left), for dragging them."""
+    sl, sc = _slots(), hub.align_scan
+    if not sl or not sc or sc.get("drawn") is None:
+        return None
+    dh, dw = sc["drawn"].shape[:2]
+    p = _view_to_drawn(sc, sl["corners"])
+    return [[round(float(x) / dw, 5), round(float(y) / dh, 5)] for x, y in p]
 
 
 @app.post("/api/align/slots")
@@ -2414,7 +2425,7 @@ def align_slots_set(payload: dict) -> dict:
         _slots_file().write_text(json.dumps({"rows": rows, "cols": cols, "corners": corners}))
     if hub.align_scan:
         _render_scan(hub.align_scan)
-    return {"slots": _slots(), **_align_info()}
+    return {"slots": _slots(), "drawn": _slots_drawn_frac(), **_align_info()}
 
 
 def _render_scan(sc: dict) -> None:
@@ -2603,6 +2614,9 @@ def align_substrate_sketch(sid: str) -> dict:
     mp = _master_pattern()
     if not own and mp:
         bridges = [dict(b) for b in mp["bridges"]]          # the master bridges unless changed for this one
+    scrub_st = _scrub_settings()
+    if not own and not mp:
+        bridges = [dict(b) for b in scrub_st.get("bridges") or []]   # the Scrub tab's bridges, as drawn there
     axes_fit, _ = _camera_axes()
     frame = "array"
     i = ids.index(sid)
@@ -2648,8 +2662,12 @@ def align_substrate_sketch(sid: str) -> dict:
         size_known = True
     else:
         aspect = float(np.linalg.norm(view[1] - view[0]) / max(1e-6, np.linalg.norm(view[3] - view[0])))
+        sa = (hub.cal.raw.get("scrub") or {}).get("area") or {}      # only if measured in the Scrub tab
         if own and not _on_glass(own):
             w, h = float(own["area"]["w"]), float(own["area"]["h"])
+        elif sa.get("w") and sa.get("h"):
+            # no camera points: the array is the size measured in the Scrub tab
+            w, h = float(sa["w"]), float(sa["h"])
         else:
             other = next((v for v in st["patterns"].values() if not _on_glass(v)), None)
             w = float(other["area"]["w"]) if other else 10.0
@@ -2676,6 +2694,7 @@ def align_substrate_sketch(sid: str) -> dict:
             "bridges_from": _bridges_from(sid), "master_name": (mp or {}).get("name"),
             "frame": frame, "from_reference": frame == "glass" and not own and _ref_sketch() is not None,
             "pattern_name": (own or {}).get("name") or "",
+            "scrub": {"area": scrub_st.get("area"), "bridges": scrub_st.get("bridges") or []},
             "image": "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode()}
 
 
@@ -4957,22 +4976,51 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
     out["theoretical"] = {"origin": ot.round(4).tolist(), "outline": th_out.round(4).tolist(),
                           "origin_px": None if v is None else v[0].round(2).tolist(),
                           "outline_px": None if v is None else v.round(2).tolist()}
+    S0 = regmod.pattern_start(ot, w, h, axes)
+    fo = {"start": S0.round(4).tolist(),
+          "ux": (np.asarray(to_machine(axes, S0[0], S0[1], 1.0, 0.0)) - S0).round(6).tolist(),
+          "uy": (np.asarray(to_machine(axes, S0[0], S0[1], 0.0, 1.0)) - S0).round(6).tolist()}
+    out["frame"] = {"original": fo, "corrected": None}
+    out["bridges"] = list(_scrub_settings().get("bridges") or [])
+    if preview:
+        try:
+            out["paths_mm"] = {"original": regmod.path_points(
+                regmod.corrected_settings(_scrub_settings(), ot, ot, 0.0, axes), axes), "corrected": None}
+        except scrubmod.ScrubError:
+            out["paths_mm"] = None
     eff = {}
     for which in ("bl", "tr"):
-        if man and man.get(which):
+        if man and man.get(which + "_mm"):
+            eff[which] = ({"mm": man[which + "_mm"]}, "manual")
+        elif man and man.get(which):
             eff[which] = (man[which], "manual")
         elif auto and auto.get(which):
             eff[which] = (auto[which], "auto")
-    out["effective"] = {k_: {"px": v_[0], "source": v_[1]} for k_, v_ in eff.items()}
+    pts_mm = {}
+    for k_, (v_, _src) in eff.items():
+        if isinstance(v_, dict):
+            pts_mm[k_] = np.asarray(v_["mm"], float)
+        else:
+            q = _view_to_mm([v_], sc)
+            if q is not None:
+                pts_mm[k_] = q[0]
+
+    def _px_of(v_: Any) -> Any:
+        if not isinstance(v_, dict):
+            return v_
+        q = _mm_to_view([v_["mm"]], sc)
+        return None if q is None else q[0].round(2).tolist()
+    out["effective"] = {k_: {"px": _px_of(v_[0]), "raw": v_[0], "source": v_[1],
+                             "mm": pts_mm[k_].round(4).tolist() if k_ in pts_mm else None} for k_, v_ in eff.items()}
     if len(eff) < 2:
         out["status"] = "empty" if not eff else "incomplete"
         if auto and auto.get("note") and not eff:
             out["note"] = auto["note"]
         return out
-    mm = _view_to_mm([eff["bl"][0], eff["tr"][0]], sc)
-    if mm is None:
+    if len(pts_mm) < 2:
         out["status"] = "no calibration"
         return out
+    mm = np.array([pts_mm["bl"], pts_mm["tr"]])
     c4 = None
     if auto and auto.get("corners4") and eff["bl"][1] == "auto" and eff["tr"][1] == "auto":
         c4 = _view_to_mm(auto["corners4"], sc)
@@ -4984,12 +5032,16 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
     probs += regmod.footprint_problems(st, hub.machine)
     act = regmod.transform(th_out, ot, mm[0], meas["theta_deg"])
     av = _mm_to_view(act, sc)
+    fc = regmod.transform(np.array([S0, S0 + fo["ux"], S0 + fo["uy"]]), ot, mm[0], meas["theta_deg"])
+    out["frame"]["corrected"] = {"start": fc[0].round(4).tolist(), "ux": (fc[1] - fc[0]).round(6).tolist(),
+                                 "uy": (fc[2] - fc[0]).round(6).tolist()}
     out.update({"measure": {k_: (round(v_, 4) if isinstance(v_, float) else v_) for k_, v_ in meas.items()},
                 "problems": probs, "ok": not probs,
-                "actual_outline": act.round(4).tolist(), "actual_outline_px": av.round(2).tolist(),
+                "actual_outline": act.round(4).tolist(),
+                "actual_outline_px": None if av is None else av.round(2).tolist(),
                 "source": "manual" if "manual" in (eff["bl"][1], eff["tr"][1]) else "auto",
                 "confidence": (auto or {}).get("confidence") if eff["bl"][1] == eff["tr"][1] == "auto" else None})
-    same = conf and conf.get("bl") == eff["bl"][0] and conf.get("tr") == eff["tr"][0]
+    same = bool(conf) and conf.get("bl") == eff["bl"][0] and conf.get("tr") == eff["tr"][0]
     out["confirmed"] = bool(same)
     out["forced"] = bool(same and conf.get("forced"))
     out["status"] = ("pushed" if out["forced"] else "confirmed") if same else ("flagged" if probs else "to confirm")
@@ -4999,10 +5051,14 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
             if not len(pts):
                 return []
             vv = _mm_to_view(pts, sc)
+            if vv is None:
+                return []
             return [{"kind": g["kind"], "a": vv[2 * i].round(2).tolist(), "b": vv[2 * i + 1].round(2).tolist()}
                     for i, g in enumerate(paths)]
         base = regmod.corrected_settings(_scrub_settings(), ot, ot, 0.0, axes)
-        out["preview"] = {"original": px(regmod.path_points(base, axes)), "corrected": px(regmod.path_points(st, axes))}
+        po, pc = regmod.path_points(base, axes), regmod.path_points(st, axes)
+        out["preview"] = {"original": px(po), "corrected": px(pc)}
+        out["paths_mm"] = {"original": po, "corrected": pc}
     return out
 
 
@@ -5078,6 +5134,7 @@ def reg_info(preview: bool = True) -> dict:
             "calibrated": _cam_fit() is not None or _camera_axes()[0] is not None,
             "calibration": "norm points" if _cam_fit() is not None else ("camera points" if _camera_axes()[0] is not None else None),
             "limits": _reg_limits(), "require": _reg_require(), "area": dict(zip(("w", "h"), _reg_area())),
+            "undo": [u.get("label") for u in (_master().get("reg_undo") or [])][-1:],
             "slots": slots}
 
 
@@ -5112,6 +5169,7 @@ def reg_detect(payload: dict | None = None) -> dict:
     Hand-set corners stay (they override); nothing moves."""
     sc = _scan_or_400()
     want = (payload or {}).get("slots") or list(range(1, 10))
+    _reg_snapshot("detect " + ("all slots" if len(want) > 1 else f"slot {want[0]}"))
     used: list = []
     for k in want:
         _reg_save("slot_auto", int(k), _reg_detect(int(k), sc, used))
@@ -5131,7 +5189,10 @@ def reg_corner(payload: dict) -> dict:
         pt = [round(float(payload["x"]), 2), round(float(payload["y"]), 2)]
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(400, "x and y in image px") from exc
+    if not payload.get("no_undo"):
+        _reg_snapshot(f"move slot {k}'s {'reference' if which == 'bl' else 'opposite'} corner")
     cur = dict(_fresh((_master().get("slot_clicks") or {}).get(str(k)), sc) or {})
+    cur.pop(which + "_mm", None)
     cur.update({which: pt, "scan": sc.get("scan_id"), "time": sc.get("time")})
     _reg_save("slot_clicks", k, cur)
     return {"slot": _reg_slot(k, sc, preview=True)}
@@ -5141,6 +5202,7 @@ def reg_corner(payload: dict) -> dict:
 def reg_reset(payload: dict) -> dict:
     """Back to the detected corners: {slot} or {all: true}."""
     ks = range(1, 10) if payload.get("all") else [int(payload.get("slot") or 0)]
+    _reg_snapshot("reset " + ("all slots" if payload.get("all") else f"slot {ks[0]}"))
     for k in ks:
         _reg_save("slot_clicks", k, None)
     return reg_info()
@@ -5153,6 +5215,8 @@ def reg_confirm(payload: dict) -> dict:
     (Push anyway). {slot, undo: true} withdraws a confirmation."""
     sc = _scan_or_400()
     ks = range(1, 10) if payload.get("all") else [int(payload.get("slot") or 0)]
+    _reg_snapshot(("withdraw " if payload.get("undo") else "push " if payload.get("force") else "confirm ")
+                  + ("all slots" if payload.get("all") else f"slot {ks[0]}"))
     done, skipped = [], []
     for k in ks:
         if payload.get("undo"):
@@ -5168,11 +5232,119 @@ def reg_confirm(payload: dict) -> dict:
                 skipped.append(k)
                 continue
             raise HTTPException(409, f"Slot {k}: {'; '.join(r['problems'])}. Use Push anyway to run it regardless.")
-        _reg_save("slot_confirm", k, {"bl": r["effective"]["bl"]["px"], "tr": r["effective"]["tr"]["px"],
+        _reg_save("slot_confirm", k, {"bl": r["effective"]["bl"]["raw"], "tr": r["effective"]["tr"]["raw"],
                                       "forced": not r["ok"], "scan": sc.get("scan_id"), "time": sc.get("time"),
                                       "at": time.strftime("%H:%M:%S")})
         done.append(k)
     return {**reg_info(), "confirmed_now": done, "skipped": skipped}
+
+
+REG_UNDO_MAX = 60
+
+
+def _reg_snapshot(label: str) -> None:
+    """Remember the alignment state (and the bridges) before a change, for Undo."""
+    import copy
+
+    m = _master()
+    st = {k: copy.deepcopy(m.get(k)) for k in ("slot_auto", "slot_clicks", "slot_confirm")}
+    st["bridges"] = copy.deepcopy(_scrub_settings().get("bridges") or [])
+    st["label"], st["at"] = label, time.strftime("%H:%M:%S")
+    m["reg_undo"] = ((m.get("reg_undo") or []) + [st])[-REG_UNDO_MAX:]
+    _save_master(m)
+
+
+@app.post("/api/reg/undo")
+def reg_undo() -> dict:
+    """Put back the state from before the last alignment or bridge change."""
+    m = _master()
+    stack = list(m.get("reg_undo") or [])
+    if not stack:
+        raise HTTPException(400, "Nothing to undo.")
+    st = stack.pop()
+    for k in ("slot_auto", "slot_clicks", "slot_confirm"):
+        if st.get(k) is None:
+            m.pop(k, None)
+        else:
+            m[k] = st[k]
+    m["reg_undo"] = stack
+    _save_master(m)
+    if (_scrub_settings().get("bridges") or []) != st.get("bridges"):
+        _patch_calibration({"scrub": {"bridges": st.get("bridges") or []}})
+    return {**reg_info(), "undone": st.get("label")}
+
+
+@app.post("/api/reg/adjust")
+def reg_adjust(payload: dict) -> dict:
+    """Set a slot's array position from sliders: {slot, dx, dy, theta} (mm, mm,
+    degrees, relative to the theoretical origin). Stored in printer mm, so it
+    works with or without camera calibration. {undo_point: false} while a
+    slider is being dragged (one undo step per drag)."""
+    import numpy as np
+
+    sc = _scan_or_400()
+    k = int(payload.get("slot") or 0)
+    if not 1 <= k <= 9:
+        raise HTTPException(400, "slot 1-9")
+    cell = next((c for c in _grid_plan()["cells"] if c["slot"] == k), None)
+    if cell is None or cell["corner"] is None:
+        raise HTTPException(400, f"Slot {k} has no theoretical origin.")
+    try:
+        dx, dy, th = (float(payload.get(n) or 0.0) for n in ("dx", "dy", "theta"))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, "dx, dy, theta must be numbers") from exc
+    if abs(dx) > 50 or abs(dy) > 50 or abs(th) > 90:
+        raise HTTPException(400, "that is far outside any real misplacement")
+    if payload.get("undo_point", True):
+        _reg_snapshot(f"adjust slot {k}")
+    ot = np.asarray(cell["corner"], float)
+    w, h = _reg_area()
+    diag = regmod.theoretical_outline(ot, w, h, hub.machine.axes)[2] - ot
+    bl = ot + [dx, dy]
+    tr = bl + regmod.rot(th) @ diag
+    _reg_save("slot_clicks", k, {"bl_mm": bl.round(4).tolist(), "tr_mm": tr.round(4).tolist(),
+                                 "scan": sc.get("scan_id"), "time": sc.get("time")})
+    return {"slot": _reg_slot(k, sc, preview=True)}
+
+
+@app.post("/api/reg/bridges")
+def reg_bridges(payload: dict) -> dict:
+    """The bridges (keep-out rectangles, in the pattern's own mm, as in the
+    Scrub tab), shared by every slot: {bridges: [{id, cx, cy, l, w}]}."""
+    try:
+        bridges = scrubmod.clean_bridges(payload.get("bridges") or [])
+    except (scrubmod.ScrubError, TypeError, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if payload.get("undo_point", True):
+        _reg_snapshot("edit bridges")
+    _patch_calibration({"scrub": {"bridges": bridges}})
+    return reg_info()
+
+
+@app.get("/api/reg/crop")
+def reg_crop(slot: int, margin: float = 6.0, width: int = 900) -> dict:
+    """The photo around a slot's array, resampled square to the printer's X and
+    Y (X right, Y up) so the GUI can draw it under the mm diagram."""
+    import cv2
+    import numpy as np
+
+    sc = _scan_or_400()
+    cell = next((c for c in _grid_plan()["cells"] if c["slot"] == slot), None)
+    if cell is None or cell["corner"] is None:
+        raise HTTPException(400, f"Slot {slot} has no theoretical origin.")
+    w, h = _reg_area()
+    th = regmod.theoretical_outline(np.asarray(cell["corner"], float), w, h, hub.machine.axes)
+    (x0, y0), (x1, y1) = th.min(0) - margin, th.max(0) + margin
+    ppm = max(4.0, min(80.0, width / (x1 - x0)))
+    W, H = int((x1 - x0) * ppm), int((y1 - y0) * ppm)
+    u, v = np.meshgrid(np.arange(W) + 0.5, np.arange(H) + 0.5)
+    pts = np.c_[x0 + u.ravel() / ppm, y1 - v.ravel() / ppm]
+    q = _mm_to_view(pts, sc)
+    if q is None:
+        raise HTTPException(409, "The camera isn't calibrated yet, so the photo can't be lined up with millimetres.")
+    mx, my = q[:, 0].reshape(H, W).astype(np.float32), q[:, 1].reshape(H, W).astype(np.float32)
+    img = cv2.remap(_view_image(sc), mx, my, cv2.INTER_LINEAR, borderValue=(20, 20, 20))
+    return {"image": _jpeg(cv2.cvtColor(img, cv2.COLOR_RGB2BGR), 88), "bounds": [x0, y0, x1, y1]}
 
 
 @app.post("/api/reg/settings")

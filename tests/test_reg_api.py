@@ -149,3 +149,39 @@ def test_photo_is_for_display_only(reg):
     # corners are always sent and stored in full-resolution px, whatever the display scale
     s = set_array(reg, 1, (0.0, 0.0), 0.0)
     assert s["measure"]["dx"] == pytest.approx(0, abs=0.02)
+
+
+def test_sliders_set_the_array_in_mm_and_undo_steps_back(reg):
+    r = reg.post("/api/reg/adjust", json={"slot": 5, "dx": 0.5, "dy": -0.3, "theta": 1.2})
+    assert r.status_code == 200, r.text
+    m = r.json()["slot"]["measure"]
+    assert m["dx"] == pytest.approx(0.5, abs=1e-3) and m["dy"] == pytest.approx(-0.3, abs=1e-3)
+    assert m["theta_deg"] == pytest.approx(1.2, abs=1e-3)
+    s = slot(reg, 5)
+    assert s["source"] == "manual" and s["frame"]["corrected"] and s["paths_mm"]["corrected"]
+    reg.post("/api/reg/adjust", json={"slot": 5, "dx": 1.0, "dy": 0, "theta": 0, "undo_point": True})
+    reg.post("/api/reg/adjust", json={"slot": 5, "dx": 1.5, "dy": 0, "theta": 0, "undo_point": False})  # same drag
+    assert slot(reg, 5)["measure"]["dx"] == pytest.approx(1.5, abs=1e-3)
+    j = reg.post("/api/reg/undo").json()
+    assert j["undone"] == "adjust slot 5"
+    assert slot(reg, 5)["measure"]["dx"] == pytest.approx(0.5, abs=1e-3)     # back before the whole drag
+    reg.post("/api/reg/confirm", json={"slot": 5})
+    assert slot(reg, 5)["confirmed"]
+    reg.post("/api/reg/undo")
+    assert not slot(reg, 5)["confirmed"]
+    reg.post("/api/reg/undo")
+    assert slot(reg, 5)["status"] == "empty"
+
+
+def test_bridges_edit_and_undo(reg):
+    before = slot(reg, 1)["bridges"]
+    reg.post("/api/reg/bridges", json={"bridges": before + [{"id": "B2", "cx": 6, "cy": 4, "l": 0.5, "w": 0.5}]})
+    assert len(slot(reg, 1)["bridges"]) == len(before) + 1
+    assert reg.post("/api/reg/undo").json()["undone"] == "edit bridges"
+    assert slot(reg, 1)["bridges"] == before
+
+
+def test_photo_crop_around_a_slot(reg):
+    j = reg.get("/api/reg/crop?slot=9").json()
+    x0, y0, x1, y1 = j["bounds"]
+    assert x0 < NORMS[9][0] < x1 and y0 < NORMS[9][1] < y1 and j["image"].startswith("data:image/jpeg")

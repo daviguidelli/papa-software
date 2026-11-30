@@ -6,7 +6,7 @@
 <title>PAPA — System validation</title>
 <link rel="icon" href="/static/papa-logo.png">
 <link rel="stylesheet" href="/static/papa.css">
-<style>#rgCard label{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:12.5px;color:var(--ink)}#rgCard label input[type=number]{width:70px;padding:4px 6px}</style>
+<style>.rgSl{margin:10px 0}.rgSl>div{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:4px}.rgSl input[type=number]{width:72px;text-align:right;padding:2px 4px}.rgSl input[type=range]{width:100%;accent-color:#3f9f4f}.rgLegend span{display:inline-flex;align-items:center;gap:5px}.rgLegend i{display:inline-block;width:18px}#rgCard label{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:12.5px;color:var(--ink)}#rgCard label input[type=number]{width:70px;padding:4px 6px}</style>
 </head>
 <body>
 <div class="bg"></div>
@@ -384,49 +384,69 @@
         <span class="muted" style="font-size:12.5px">If every slot lands one mount off, pick the slot it really is in.</span>
       </div>
       <div id="g3Grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,150px));gap:6px;margin:8px 0"></div>
-      <div class="card" id="rgCard" style="padding:12px;margin:12px 0">
-        <p class="label" style="margin:0 0 4px">Array alignment</p>
-        <p class="note" style="margin:0 0 8px">Capture an image: the arrays are detected and each slot's scrub pattern is moved and turned onto its actual array. Check each slot, drag a corner if it is off, and confirm. Only confirmed slots scrub or get G-code. Nothing moves the printer here.</p>
+      <div class="card" id="rgCard" style="padding:14px;margin:12px 0">
+        <div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
+          <p class="label" style="margin:0">Array alignment</p>
+          <span class="muted" id="rgInfo" style="font-size:12.5px"></span>
+        </div>
+        <p class="note" style="margin:4px 0 10px">Pick a slot. Grey dashed is where the array should be; green is where it really is. Line up the green with the copper (sliders, or drag the green and blue dots), then Confirm. Only confirmed slots scrub.</p>
         <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
-          <button class="primary" id="rgCap">Capture image &amp; detect</button>
-          <button id="rgDet">Detect again</button>
-          <button id="rgConfAll">Confirm all within limits</button>
-          <button id="rgResetAll">Reset all to detected</button>
+          <button class="primary" id="rgCap">Take photo &amp; find arrays</button>
+          <button id="rgConfAll">Confirm all that fit</button>
           <button class="gold" id="rgG">Corrected G-code ↓</button>
-          <label class="muted" style="font-size:12.5px"><input type="checkbox" id="rgReq" checked> require confirmed alignment to scrub</label>
+          <button id="rgUndo" title="Ctrl/⌘ + Z">↶ Undo</button>
+          <span class="muted" id="rgUndoLbl" style="font-size:12px"></span>
         </div>
-        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">
-          <span class="muted" style="font-size:12.5px">Limits:</span>
-          <label class="muted" style="font-size:12.5px">shift ≤ <input id="rgLS" type="number" step="0.1" min="0.1" style="width:64px"> mm</label>
-          <label class="muted" style="font-size:12.5px">turn ≤ <input id="rgLT" type="number" step="0.5" min="0.1" style="width:64px"> °</label>
-          <label class="muted" style="font-size:12.5px">size ± <input id="rgLZ" type="number" step="1" min="1" style="width:64px"> %</label>
-          <button class="sm" id="rgLimSave">Save limits</button>
-          <span class="mono muted" id="rgInfo" style="font-size:12px"></span>
-        </div>
-        <div class="row" style="gap:12px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:12.5px">
-          <label><input type="checkbox" id="rgTT" checked> <span style="color:#ff4d4d">● - - theoretical</span></label>
-          <label><input type="checkbox" id="rgTA" checked> <span style="color:#5ad65a">● ref</span> / <span style="color:#3ca0ff">● opposite</span> / <span style="color:#5ad65a">— actual</span></label>
-          <label><input type="checkbox" id="rgTO"> <span style="color:#aaa">- - original pattern</span></label>
-          <label><input type="checkbox" id="rgTC" checked> <span style="color:#ff4dff">— corrected pattern</span></label>
-          <label><input type="checkbox" id="rgTL" checked> numbers</label>
-        </div>
-        <div style="display:flex;gap:12px;margin-top:8px;flex-wrap:wrap;align-items:flex-start">
-          <div id="rgView" style="flex:3 1 520px;position:relative;height:620px;overflow:hidden;background:#0b0b0b;border:1px solid var(--line);border-radius:4px;touch-action:none">
-            <canvas id="rgCanvas" style="position:absolute;inset:0;width:100%;height:100%"></canvas>
-            <div style="position:absolute;right:8px;top:8px;display:flex;gap:4px">
-              <button class="sm" id="rgZin">+</button><button class="sm" id="rgZout">−</button><button class="sm" id="rgFit">Fit</button><button class="sm" id="rgZslot">Zoom to slot</button>
+        <div id="rgList" style="display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 10px"></div>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+          <div style="flex:3 1 460px;min-width:0">
+            <div id="rgView" style="position:relative;background:#fff;border-radius:10px;border:1px solid #ddd;overflow:hidden;touch-action:none">
+              <canvas id="rgCanvas" style="display:block;width:100%;height:520px"></canvas>
             </div>
-            <div class="mono" id="rgHint" style="position:absolute;left:8px;bottom:6px;font-size:12px;color:#ddd;text-shadow:0 0 3px #000">Scroll to zoom · drag to pan · drag a green/blue corner to move it · click a red origin to select its slot</div>
+            <div class="row rgLegend" style="gap:14px;flex-wrap:wrap;margin-top:8px;font-size:12.5px">
+              <span><i style="border-top:2px dashed #888"></i>should be</span>
+              <span><i style="border-top:3px solid #3f9f4f"></i>actual array</span>
+              <span><b style="color:#d23c32">●</b> origin</span><span><b style="color:#3f9f4f">●</b> drag to move</span><span><b style="color:#3366e0">●</b> drag to turn</span>
+              <span><i style="width:12px;height:8px;background:rgba(51,102,224,.35);border:1px solid #3366e0"></i>bridge</span>
+              <label><input type="checkbox" id="rgTPhoto" checked> photo</label>
+              <label><input type="checkbox" id="rgTPath" checked> scrub path</label>
+            </div>
           </div>
-          <div style="flex:1 1 260px;min-width:250px">
-            <div id="rgList" style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px"></div>
-            <div id="rgDetail" class="mono" style="font-size:12.5px;margin-top:10px;line-height:1.55"></div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:8px">
-              <button class="sm" id="rgSetBL">Click ref corner</button><button class="sm" id="rgSetTR">Click opposite</button>
-              <button class="sm" id="rgRedet">Detect this slot</button><button class="sm" id="rgReset">Reset to detected</button>
-              <button class="sm primary" id="rgConf">Confirm</button><button class="sm danger" id="rgPush">Push anyway</button>
-              <button class="sm" id="rgUnconf" style="grid-column:span 2">Withdraw confirmation</button>
+          <div style="flex:1 1 280px;min-width:260px">
+            <div class="row" style="justify-content:space-between;align-items:center"><b id="rgTitle" style="font-size:18px"></b><span id="rgChip" class="mono" style="font-size:12px;padding:3px 8px;border-radius:12px"></span></div>
+            <p class="muted" id="rgSrc" style="font-size:12.5px;margin:4px 0 8px"></p>
+            <div class="rgSl"><div><span>X shift</span><span><input type="number" id="rgNX" step="0.01"> mm</span></div><input type="range" id="rgX" min="-6" max="6" step="0.01"></div>
+            <div class="rgSl"><div><span>Y shift</span><span><input type="number" id="rgNY" step="0.01"> mm</span></div><input type="range" id="rgY" min="-6" max="6" step="0.01"></div>
+            <div class="rgSl"><div><span>Rotation</span><span><input type="number" id="rgNT" step="0.05"> °</span></div><input type="range" id="rgT" min="-25" max="25" step="0.05"></div>
+            <p id="rgWarn" class="bad" style="font-size:12.5px;margin:6px 0"></p>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">
+              <button class="primary" id="rgConf">Confirm</button>
+              <button class="danger" id="rgPush" hidden>Push anyway</button>
+              <button id="rgUnconf" hidden>Un-confirm</button>
+              <button id="rgReset">Reset to camera</button>
             </div>
+            <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:10px">
+              <div class="row" style="justify-content:space-between;align-items:center"><b style="font-size:13px">Bridges</b><span class="muted" style="font-size:12px">same on every slot</span></div>
+              <label style="margin-top:6px"><input type="checkbox" id="rgBEdit"> edit bridges on the diagram</label>
+              <p class="muted" id="rgBHint" style="font-size:12px;margin:6px 0" hidden>Click inside the green array to add a bridge · drag one to move it · click one to select it.</p>
+              <div class="row" style="gap:8px;margin-top:4px" id="rgBSize" hidden>
+                <label>length <input type="number" id="rgBL" step="0.05" min="0.05"> mm</label>
+                <label>width <input type="number" id="rgBW" step="0.05" min="0.05"> mm</label>
+              </div>
+              <button class="sm danger" id="rgBDel" style="margin-top:6px" hidden>Delete selected bridge</button>
+              <p class="muted mono" id="rgBList" style="font-size:12px;margin:6px 0 0"></p>
+            </div>
+            <details style="margin-top:12px"><summary class="muted" style="font-size:12.5px;cursor:pointer">Settings</summary>
+              <div style="display:grid;gap:6px;margin-top:8px">
+                <label>shift up to <input id="rgLS" type="number" step="0.1" min="0.1"> mm</label>
+                <label>turn up to <input id="rgLT" type="number" step="0.5" min="0.1"> °</label>
+                <label>size within ± <input id="rgLZ" type="number" step="1" min="1"> %</label>
+                <button class="sm" id="rgLimSave">Save limits</button>
+                <label><input type="checkbox" id="rgReq" checked> only scrub confirmed slots</label>
+                <button class="sm" id="rgDet">Find arrays again (same photo)</button>
+                <button class="sm" id="rgResetAll">Reset every slot to camera</button>
+              </div>
+            </details>
           </div>
         </div>
       </div>
@@ -604,7 +624,10 @@
       </div>
       <p class="note" id="alMsg"></p>
       <div id="alImgWrap" style="display:flex;gap:14px;align-items:flex-start;margin-top:10px;flex-wrap:wrap">
-      <img id="alImg" alt="Detected arrays with their placed toolpaths" style="flex:3 1 480px;min-width:0;width:100%;display:none;border:1px solid var(--line);border-radius:4px">
+      <div id="alImgBox" style="position:relative;flex:3 1 480px;min-width:0">
+      <img id="alImg" alt="Detected arrays with their placed toolpaths" style="width:100%;display:none;border:1px solid var(--line);border-radius:4px">
+      <svg id="alGridSvg" style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;display:none;overflow:visible"></svg>
+      </div>
       <aside id="alSlotPanel" class="card" hidden style="flex:1 1 240px;max-width:340px;padding:12px">
         <p class="label" style="margin:0 0 6px">Slot map</p>
         <p class="note" style="margin:0 0 8px;font-size:12.5px">Each holder has a fixed number. Click slots to choose where the template runs.</p>
@@ -631,7 +654,9 @@
         <span class="muted" style="font-size:12.5px">Slots</span>
         <label class="muted" style="font-size:12.5px">rows <input id="alSlotR" type="number" min="1" max="20" value="3" style="width:52px"></label>
         <label class="muted" style="font-size:12.5px">columns <input id="alSlotC" type="number" min="1" max="20" value="3" style="width:52px"></label>
-        <button id="alSlotSet">Set slot grid</button>
+        <button id="alSlotSet">Adjust slot grid</button>
+        <button class="primary" id="alSlotSave" hidden>Save grid</button>
+        <button id="alSlotCancel" hidden>Cancel</button>
         <button id="alSlotClear">Clear</button>
         <span class="note" id="alSlotMsg" style="margin:0"></span>
       </div>
@@ -1860,23 +1885,54 @@ document.getElementById('gsSave').addEventListener('click',async()=>{
 ['gsShift','gsClose'].forEach(id=>$('#'+id).addEventListener('input',e=>e.target.dataset.dirty=1));
 
 // ---- slots: fixed numbers for holder positions ----
-let alSlotPts=null;
-async function alSlotLoad(){try{const j=await (await fetch('/api/align/slots')).json();const sl=j.slots;
-  if(sl){$('#alSlotR').value=sl.rows;$('#alSlotC').value=sl.cols;$('#alSlotMsg').textContent=`${sl.rows} × ${sl.cols} grid set: slot 1 is top-left, numbered left to right, then down.`}
-  else $('#alSlotMsg').textContent='No slot grid yet: press Set slot grid, then click the 4 outer corners of the holder grid on the picture (any order).'}catch(e){}}
-$('#alSlotSet').onclick=()=>{alSlotPts=[];$('#alImg').style.cursor='crosshair';
-  $('#alSlotMsg').textContent='Click the 4 outer corners of the holder grid, in any order.'};
-$('#alSlotClear').onclick=async()=>{const r=await fetch('/api/align/slots',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clear:true})});
-  if(r.ok){alSlotPts=null;await alSlotLoad();S.al=await api('/api/align');paintAlign()}};
+let alGrid=null,alGridDrawn=null,alGridDrag=-1;   // alGrid: corners being edited (fractions of the picture)
+async function alSlotLoad(){try{const j=await (await fetch('/api/align/slots')).json();const sl=j.slots;alGridDrawn=j.drawn||null;
+  if(alGrid)return;
+  if(sl){$('#alSlotR').value=sl.rows;$('#alSlotC').value=sl.cols;$('#alSlotMsg').textContent=`${sl.rows} × ${sl.cols} grid set: slot 1 is top-left, numbered left to right, then down. If the boxes don't sit on the mounts, press Adjust slot grid.`}
+  else $('#alSlotMsg').textContent='No slot grid yet: press Adjust slot grid and drag its 4 corners onto the outer corners of the mounts.'}catch(e){}}
+function alHomog(q){// unit square (0,0),(1,0),(1,1),(0,1) -> quad q; returns f(u,v)
+  const A=[],B=[],src=[[0,0],[1,0],[1,1],[0,1]];
+  for(let i=0;i<4;i++){const [x,y]=src[i],[X,Y]=q[i];A.push([x,y,1,0,0,0,-x*X,-y*X]);B.push(X);A.push([0,0,0,x,y,1,-x*Y,-y*Y]);B.push(Y)}
+  for(let c=0;c<8;c++){let p=c;for(let r=c+1;r<8;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];[B[c],B[p]]=[B[p],B[c]];
+    for(let r=0;r<8;r++){if(r===c)continue;const f=A[r][c]/A[c][c];for(let k=c;k<8;k++)A[r][k]-=f*A[c][k];B[r]-=f*B[c]}}
+  const h=B.map((v,i)=>v/A[i][i]);
+  return (u,v)=>{const w=h[6]*u+h[7]*v+1;return[(h[0]*u+h[1]*v+h[2])/w,(h[3]*u+h[4]*v+h[5])/w]}}
+function alGridOrder(p){// screen order: top-left, top-right, bottom-right, bottom-left
+  const m=[p.reduce((a,q)=>a+q[0],0)/4,p.reduce((a,q)=>a+q[1],0)/4];
+  const o=p.slice().sort((a,b)=>Math.atan2(a[1]-m[1],a[0]-m[0])-Math.atan2(b[1]-m[1],b[0]-m[0]));
+  let k=0;o.forEach((q,i)=>{if(q[0]+q[1]<o[k][0]+o[k][1])k=i});return o.slice(k).concat(o.slice(0,k))}
+function alGridPaint(){const svg=$('#alGridSvg'),img=$('#alImg');
+  if(!alGrid||img.style.display==='none'){svg.style.display='none';return}
+  const W=img.clientWidth,H=img.clientHeight;svg.style.display='block';svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  const rows=+$('#alSlotR').value||3,cols=+$('#alSlotC').value||3,q=alGridOrder(alGrid).map(p=>[p[0]*W,p[1]*H]),f=alHomog(q);
+  let g='';const L=(a,b)=>{const p=f(...a),r=f(...b);return `<line x1="${p[0]}" y1="${p[1]}" x2="${r[0]}" y2="${r[1]}"/>`};
+  for(let r=0;r<=rows;r++)g+=L([0,r/rows],[1,r/rows]);for(let c=0;c<=cols;c++)g+=L([c/cols,0],[c/cols,1]);
+  let t='';for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){const p=f((c+.5)/cols,(r+.5)/rows);t+=`<text x="${p[0]}" y="${p[1]}">${r*cols+c+1}</text>`}
+  const hs=alGrid.map((p,i)=>`<circle data-gh="${i}" cx="${p[0]*W}" cy="${p[1]*H}" r="9"/>`).join('');
+  svg.innerHTML=`<g stroke="#ffd23c" stroke-width="2" fill="none">${g}</g><g fill="#ffd23c" font-size="18" font-weight="700" text-anchor="middle" dominant-baseline="middle" style="paint-order:stroke;stroke:#000;stroke-width:3px">${t}</g><g fill="rgba(255,210,60,.35)" stroke="#ffd23c" stroke-width="2" style="pointer-events:all;cursor:grab">${hs}</g>`}
+function alGridEdit(on){
+  if(on){alGrid=alGridDrawn?alGridDrawn.map(p=>p.slice()):[[.25,.25],[.75,.25],[.75,.75],[.25,.75]];
+    $('#alSlotMsg').textContent='Drag the 4 yellow corners onto the OUTER corners of the mounts: top-left of mount 1, top-right of 3, bottom-right of 9, bottom-left of 7 (or click near a corner to move it there). Each box should cover one mount. Then Save grid.'}
+  else alGrid=null;
+  $('#alSlotSet').hidden=on;$('#alSlotSave').hidden=!on;$('#alSlotCancel').hidden=!on;$('#alImg').style.cursor=on?'crosshair':'';alGridPaint();if(!on)alSlotLoad()}
+$('#alSlotSet').onclick=async()=>{await alSlotLoad();alGridEdit(true)};
+$('#alSlotCancel').onclick=()=>alGridEdit(false);
+$('#alSlotSave').onclick=async()=>{const pts=alGridOrder(alGrid);alGrid=null;alGridEdit(false);
+  await alSlotSend({rows:+$('#alSlotR').value,cols:+$('#alSlotC').value,points:pts})};
+$('#alSlotClear').onclick=async()=>{if(!confirm('Clear the slot grid?'))return;const r=await fetch('/api/align/slots',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clear:true})});
+  if(r.ok){alGrid=null;alGridEdit(false);S.al=await api('/api/align');paintAlign()}};
 async function alSlotSend(body){const r=await fetch('/api/align/slots',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const j=await r.json().catch(()=>({}));if(!r.ok){$('#alSlotMsg').textContent=j.detail||'Could not set the slots.';return}
   await alSlotLoad();S.al=await api('/api/align');paintAlign()}
-['#alSlotR','#alSlotC'].forEach(q=>$(q).onchange=()=>alSlotSend({rows:+$('#alSlotR').value,cols:+$('#alSlotC').value}));
-$('#alImg').addEventListener('click',e=>{if(!alSlotPts)return;const b=e.target.getBoundingClientRect();
-  alSlotPts.push([(e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height]);
-  $('#alSlotMsg').textContent=`Corner ${alSlotPts.length} of 4 set.`+(alSlotPts.length<4?' Next corner.':' Saving…');
-  if(alSlotPts.length===4){const pts=alSlotPts;alSlotPts=null;$('#alImg').style.cursor='';
-    alSlotSend({rows:+$('#alSlotR').value,cols:+$('#alSlotC').value,points:pts})}});
+['#alSlotR','#alSlotC'].forEach(q=>$(q).onchange=()=>{if(alGrid)alGridPaint();else alSlotSend({rows:+$('#alSlotR').value,cols:+$('#alSlotC').value})});
+function alGridFrac(e){const b=$('#alImg').getBoundingClientRect();return[Math.min(1,Math.max(0,(e.clientX-b.left)/b.width)),Math.min(1,Math.max(0,(e.clientY-b.top)/b.height))]}
+$('#alGridSvg').addEventListener('pointerdown',e=>{const h=e.target.closest('[data-gh]');if(!h||!alGrid)return;e.preventDefault();e.stopPropagation();alGridDrag=+h.dataset.gh});
+window.addEventListener('pointermove',e=>{if(alGridDrag<0||!alGrid)return;alGrid[alGridDrag]=alGridFrac(e);alGridPaint()});
+window.addEventListener('pointerup',()=>{if(alGridDrag>=0){alGridDrag=-1;alGridNoClick=Date.now()}});
+let alGridNoClick=0;
+$('#alImg').addEventListener('click',e=>{if(!alGrid||Date.now()-alGridNoClick<300)return;const p=alGridFrac(e),img=$('#alImg');
+  let k=0,best=1e9;alGrid.forEach((q,i)=>{const d=Math.hypot((q[0]-p[0])*img.clientWidth,(q[1]-p[1])*img.clientHeight);if(d<best){best=d;k=i}});alGrid[k]=p;alGridPaint()});
+window.addEventListener('resize',alGridPaint);
 alSlotLoad();
 
 // ---- slot map panel ----
@@ -2156,104 +2212,155 @@ $('#scUse').onchange=async e=>{scInfo=await post('/api/slotcal/use',{use:e.targe
 document.addEventListener('click',e=>{const b=e.target.closest('[data-sccl]');if(b)scOpen(+b.dataset.sccl)});
 setInterval(()=>{if(!document.hidden&&$('#g3Grid').offsetParent)scLoad()},4000);
 
-// ======== Array alignment workspace ========
-// All maths uses full-resolution image px; the canvas only draws. Screen = full * z + (ox, oy).
-var RG={info:null,img:null,full:[1,1],z:1,ox:0,oy:0,sel:1,mode:null,drag:null,pan:null,photoKey:null,t:0,busy:false};
-const rgCol={empty:'#777','no origin':'#777',incomplete:'#e0a030','to confirm':'#e0a030',flagged:'#ff4d4d',confirmed:'#5ad65a',pushed:'#ff9a3c','no calibration':'#777'};
+// ======== Array alignment workspace (simple mm diagram) ========
+// Everything is drawn in printer mm (X right, Y up). The photo, when the camera
+// is calibrated, is a crop resampled to the same mm frame and drawn underneath.
+var RG={info:null,sel:1,crop:{},cropBusy:{},busy:false,t:0,drag:null,inSlide:false,
+  q:null,qBusy:false,bsel:null,bdrag:null,view:null};
+const rgCol={empty:'#8a8a8a','no origin':'#8a8a8a',incomplete:'#d8962a','to confirm':'#d8962a',flagged:'#d23c32',
+  confirmed:'#3f9f4f',pushed:'#e07a2a','no calibration':'#8a8a8a'};
+const rgWord={empty:'not found','no origin':'no origin',incomplete:'one corner only','to confirm':'check & confirm',
+  flagged:'outside the limits',confirmed:'confirmed',pushed:'pushed anyway','no calibration':'camera not calibrated'};
 function rgSlot(k){return typeof RG!=="undefined"&&RG&&RG.info&&RG.info.slots.find(s=>s.slot===k)}
 function rgLine(k){const s=rgSlot(k);if(!s)return '';const m=s.measure;
-  return `<span class="mono" style="font-size:11px;color:${rgCol[s.status]||'#aaa'}">${esc(s.status)}${m?` · Δ ${m.dx>=0?'+':''}${fmt(m.dx,2)}, ${m.dy>=0?'+':''}${fmt(m.dy,2)} · ${m.theta_deg>=0?'+':''}${fmt(m.theta_deg,2)}°`:''}</span>`}
-async function rgLoad(force){if(RG.busy||RG.drag)return;if(!force&&Date.now()-RG.t<4000)return;RG.t=Date.now();
+  return `<span class="mono" style="font-size:11px;color:${rgCol[s.status]||'#aaa'}">${esc(rgWord[s.status]||s.status)}${m?` · ${fmt(m.dx,2)}, ${fmt(m.dy,2)} mm · ${fmt(m.theta_deg,1)}°`:''}</span>`}
+function rgSetSlot(i,s){const j=RG.info.slots.findIndex(x=>x.slot===s.slot);if(j>=0)RG.info.slots[j]=s}
+async function rgLoad(force){if(RG.busy||RG.drag||RG.inSlide||RG.bdrag||RG.qBusy)return;if(!force&&Date.now()-RG.t<4000)return;RG.t=Date.now();
   try{RG.info=await api('/api/reg')}catch(e){return}
-  const ph=RG.info.photo,key=ph?ph.scan_id+'|'+ph.time:null;
-  if(key&&key!==RG.photoKey){RG.photoKey=key;try{const p=await api('/api/reg/photo');RG.full=p.full;const im=new Image();im.onload=()=>{RG.img=im;if(!RG.fitted){rgFit();RG.fitted=true}rgDraw()};im.src=p.image}catch(e){}}
-  rgPaint();rgDraw();if(typeof g3Paint==='function'&&g3Info)g3Paint()}
+  rgPaint();rgCropGet();if(typeof g3Paint==='function'&&g3Info)g3Paint()}
+function rgVals(s){const m=s&&s.measure;return m?[m.dx,m.dy,m.theta_deg]:[0,0,0]}
 function rgPaint(){const a=RG.info;if(!a)return;const L=a.limits;
   for(const [q,v] of [['#rgLS',L.shift_mm],['#rgLT',L.turn_deg],['#rgLZ',Math.round(L.size_frac*100)]])if(document.activeElement!==$(q))$(q).value=v;
-  if(document.activeElement!==$('#rgReq'))$('#rgReq').checked=a.require!==false;
-  $('#rgInfo').textContent=`array ${fmt(a.area.w,2)} × ${fmt(a.area.h,2)} mm (Scrub tab) · camera: ${a.calibration||'not calibrated'}`+(a.photo?` · photo ${a.photo.time}`:' · no photo yet');
-  $('#rgList').innerHTML=a.slots.map(s=>`<button class="sm" data-rgsel="${s.slot}" style="border:${s.slot===RG.sel?'2px solid #fff':'1px solid var(--line)'};color:${rgCol[s.status]||'#aaa'}"><b>${s.slot}</b> ${esc(s.status)}</button>`).join('');
-  const s=rgSlot(RG.sel),d=$('#rgDetail');
-  if(!s){d.textContent='';return}
-  const m=s.measure,th=s.theoretical,f2=v=>v==null?'–':fmt(v,3);
-  d.innerHTML=`<b style="font-size:15px">Slot ${s.slot}</b> · <span style="color:${rgCol[s.status]}">${esc(s.status)}</span>${s.source?` · ${s.source==='manual'?'adjusted by hand':'detected'}`:''}${s.confidence!=null?` · confidence ${Math.round(s.confidence*100)} %`:''}<br>`
-   +`theoretical origin X ${th?f2(th.origin[0]):'–'} Y ${th?f2(th.origin[1]):'–'}<br>`
-   +(m?`actual origin X ${f2(m.origin_actual[0])} Y ${f2(m.origin_actual[1])}<br>opposite corner X ${f2(m.opposite_actual[0])} Y ${f2(m.opposite_actual[1])}<br>`
-     +`<b>ΔX ${m.dx>=0?'+':''}${fmt(m.dx,3)} mm · ΔY ${m.dy>=0?'+':''}${fmt(m.dy,3)} mm · θ ${m.theta_deg>=0?'+':''}${fmt(m.theta_deg,3)}°</b><br>size ${fmt(m.size*100,1)} %${m.edge_theta_deg!=null?` · edges ${fmt(m.edge_theta_deg,2)}°`:''}<br>`:'')
-   +(s.problems&&s.problems.length?`<span class="bad">⚠ ${esc(s.problems.join('; '))}</span><br>`:'')
-   +(s.note?`<span class="muted">${esc(s.note)}</span><br>`:'')
-   +(s.confirmed?`<span class="good">${s.forced?'pushed anyway':'confirmed'}</span>`:'');
-  $('#rgConf').disabled=!(m&&s.ok&&!s.confirmed);$('#rgPush').hidden=!(m&&!s.ok&&!s.confirmed);$('#rgUnconf').disabled=!s.confirmed;
+  $('#rgReq').checked=a.require!==false;
+  $('#rgInfo').textContent=`array ${fmt(a.area.w,2)} × ${fmt(a.area.h,2)} mm (Scrub tab)`+(a.photo?` · photo ${a.photo.time}`:' · no photo yet');
+  $('#rgUndoLbl').textContent=a.undo&&a.undo.length?`last: ${a.undo[0]}`:'';$('#rgUndo').disabled=!(a.undo&&a.undo.length);
+  $('#rgList').innerHTML=a.slots.map(s=>`<button class="sm" data-rgsel="${s.slot}" title="${esc(rgWord[s.status]||s.status)}" style="min-width:58px;${s.slot===RG.sel?'border:2px solid var(--ink)':''}"><b style="color:${rgCol[s.status]}">●</b> ${s.slot}</button>`).join('');
+  const s=rgSlot(RG.sel);if(!s)return;
+  $('#rgTitle').textContent=`Slot ${s.slot}`;
+  const c=rgCol[s.status]||'#888';$('#rgChip').textContent=rgWord[s.status]||s.status;$('#rgChip').style.color=c;$('#rgChip').style.border='1px solid '+c;
+  $('#rgSrc').textContent=s.measure?(s.source==='manual'?'set by hand':'found by the camera'+(s.confidence!=null?` (${Math.round(s.confidence*100)} % sure)`:''))
+    :(s.note?s.note+' — use the sliders to place it by hand.':'Not found — use the sliders to place it by hand.');
+  if(!RG.inSlide){const [x,y,t]=rgVals(s);
+    for(const [r,n,v] of [['#rgX','#rgNX',x],['#rgY','#rgNY',y],['#rgT','#rgNT',t]]){$(r).value=v;if(document.activeElement!==$(n))$(n).value=fmt(v,n==='#rgNT'?2:2)}}
+  $('#rgWarn').textContent=s.problems&&s.problems.length?'⚠ '+s.problems.join('; '):'';
+  $('#rgConf').hidden=!!(s.confirmed||(s.measure&&!s.ok));$('#rgConf').disabled=!s.measure;
+  $('#rgPush').hidden=!(s.measure&&!s.ok&&!s.confirmed);$('#rgUnconf').hidden=!s.confirmed;
   $('#rgReset').disabled=!s.manual;
-  $('#rgSetBL').classList.toggle('pri',RG.mode==='bl');$('#rgSetTR').classList.toggle('pri',RG.mode==='tr');
-  $('#rgHint').textContent=RG.mode?`Click the ${RG.mode==='bl'?'reference (lowest X, lowest Y)':'opposite'} corner of slot ${RG.sel}'s array`:'Scroll to zoom · drag to pan · drag a green/blue corner to move it · click a red origin to select its slot';}
-function rgCanvasSize(){const c=$('#rgCanvas'),r=$('#rgView').getBoundingClientRect(),dpr=window.devicePixelRatio||1;
-  if(c.width!==Math.round(r.width*dpr)||c.height!==Math.round(r.height*dpr)){c.width=Math.round(r.width*dpr);c.height=Math.round(r.height*dpr)}return{w:r.width,h:r.height,dpr}}
-function rgFit(){const v=rgCanvasSize();RG.z=Math.min(v.w/RG.full[0],v.h/RG.full[1]);RG.ox=(v.w-RG.full[0]*RG.z)/2;RG.oy=(v.h-RG.full[1]*RG.z)/2;rgDraw()}
-function rgZoomTo(pts,f){if(!pts||!pts.length)return;const v=rgCanvasSize();const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
-  const cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2,sp=Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys),20)*(f||3);
-  RG.z=Math.min(v.w,v.h)/sp;RG.ox=v.w/2-cx*RG.z;RG.oy=v.h/2-cy*RG.z;rgDraw()}
-function rgDraw(){const c=$('#rgCanvas');if(!c.offsetParent)return;const v=rgCanvasSize(),ctx=c.getContext('2d');
-  ctx.setTransform(v.dpr,0,0,v.dpr,0,0);ctx.clearRect(0,0,v.w,v.h);
-  ctx.setTransform(v.dpr*RG.z,0,0,v.dpr*RG.z,v.dpr*RG.ox,v.dpr*RG.oy);
-  if(RG.img)ctx.drawImage(RG.img,0,0,RG.full[0],RG.full[1]);
-  const a=RG.info;if(!a)return;const lw=1/RG.z,on=q=>$(q).checked;
-  const poly=(pts,col,dash,w)=>{if(!pts)return;ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.setLineDash(dash?[6*lw,4*lw]:[]);ctx.strokeStyle=col;ctx.lineWidth=(w||1.6)*lw;ctx.stroke();ctx.setLineDash([])};
-  const dot=(p,col,r)=>{if(!p)return;ctx.beginPath();ctx.arc(p[0],p[1],(r||5)*lw,0,7);ctx.fillStyle=col;ctx.fill();ctx.lineWidth=1.2*lw;ctx.strokeStyle='#000';ctx.stroke()};
-  const segs=(list,col,dash,w)=>{if(!list)return;ctx.setLineDash(dash?[4*lw,4*lw]:[]);ctx.strokeStyle=col;ctx.lineWidth=(w||1.2)*lw;ctx.beginPath();
-    list.forEach(g=>{if(g.kind==='hop')return;ctx.moveTo(g.a[0],g.a[1]);ctx.lineTo(g.b[0],g.b[1])});ctx.stroke();ctx.setLineDash([])};
-  for(const s of a.slots){const th=s.theoretical,sel=s.slot===RG.sel;
-    if(on('#rgTO')&&s.preview)segs(s.preview.original,'rgba(200,200,200,.7)',true);
-    if(on('#rgTC')&&s.preview)segs(s.preview.corrected,'#ff4dff',false,sel?1.6:1.1);
-    if(on('#rgTT')&&th&&th.outline_px){poly(th.outline_px,'#ff4d4d',true,sel?1.8:1.2);dot(th.origin_px,'#ff4d4d',sel?6:4.5)}
-    if(on('#rgTA')){if(s.actual_outline_px)poly(s.actual_outline_px,'#5ad65a',false,sel?2:1.4);
-      const e=s.effective||{};
-      let bl=e.bl&&e.bl.px,tr=e.tr&&e.tr.px;if(RG.drag&&RG.drag.k===s.slot){if(RG.drag.which==='bl')bl=RG.drag.p;else tr=RG.drag.p}
-      dot(bl,'#5ad65a',sel?7:5);dot(tr,'#3ca0ff',sel?7:5)}
-    if(on('#rgTL')&&th&&th.origin_px){ctx.font=`bold ${18*lw}px monospace`;ctx.fillStyle=sel?'#fff':'#ffd2d2';ctx.strokeStyle='#000';ctx.lineWidth=3*lw;
-      const tx=th.origin_px[0]-22*lw,ty=th.origin_px[1]+20*lw;ctx.strokeText(String(s.slot),tx,ty);ctx.fillText(String(s.slot),tx,ty)}}}
-function rgToFull(e){const r=$('#rgView').getBoundingClientRect();return[(e.clientX-r.left-RG.ox)/RG.z,(e.clientY-r.top-RG.oy)/RG.z]}
-function rgNear(p,q,px){return q&&Math.hypot((p[0]-q[0])*RG.z,(p[1]-q[1])*RG.z)<=(px||12)}
-let rgSendT=0,rgSendP=null;
-async function rgSend(k,which,p,final){rgSendP={k,which,p};const now=Date.now();if(!final&&now-rgSendT<180)return;rgSendT=now;
-  try{const j=await post('/api/reg/corner',{slot:k,which,x:p[0],y:p[1]});const i=RG.info.slots.findIndex(s=>s.slot===k);if(i>=0)RG.info.slots[i]=j.slot;rgPaint();rgDraw()}
-  catch(e){say('Corner: '+(e.message||e),'err')}}
-$('#rgView').addEventListener('wheel',e=>{e.preventDefault();const r=$('#rgView').getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,f=Math.exp(-e.deltaY*0.0015);
-  const nz=Math.min(40,Math.max(0.02,RG.z*f));RG.ox=mx-(mx-RG.ox)*nz/RG.z;RG.oy=my-(my-RG.oy)*nz/RG.z;RG.z=nz;rgDraw()},{passive:false});
-$('#rgView').addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const p=rgToFull(e),s=rgSlot(RG.sel);$('#rgView').setPointerCapture(e.pointerId);
-  if(RG.mode){const which=RG.mode;RG.mode=null;rgSend(RG.sel,which,p,true);if(which==='bl'&&!(s&&s.effective&&s.effective.tr))RG.mode='tr';rgPaint();return}
-  const e_=(s&&s.effective)||{};
-  for(const w of ['bl','tr'])if(e_[w]&&rgNear(p,e_[w].px)){RG.drag={k:RG.sel,which:w,p};return}
-  RG.pan={x:e.clientX,y:e.clientY,ox:RG.ox,oy:RG.oy,moved:false}});
-$('#rgView').addEventListener('pointermove',e=>{if(RG.drag){RG.drag.p=rgToFull(e);rgDraw();rgSend(RG.drag.k,RG.drag.which,RG.drag.p,false);return}
-  if(RG.pan){const dx=e.clientX-RG.pan.x,dy=e.clientY-RG.pan.y;if(Math.hypot(dx,dy)>3)RG.pan.moved=true;RG.ox=RG.pan.ox+dx;RG.oy=RG.pan.oy+dy;rgDraw()}});
-$('#rgView').addEventListener('pointerup',e=>{if(RG.drag){const d=RG.drag;RG.drag=null;rgSend(d.k,d.which,d.p,true);return}
-  if(RG.pan&&!RG.pan.moved&&RG.info){const p=rgToFull(e);const hit=RG.info.slots.find(s=>s.theoretical&&s.theoretical.origin_px&&rgNear(p,s.theoretical.origin_px,30));if(hit){RG.sel=hit.slot;rgPaint();rgDraw()}}
-  RG.pan=null});
-$('#rgZin').onclick=()=>{const v=rgCanvasSize();const nz=RG.z*1.4;RG.ox=v.w/2-(v.w/2-RG.ox)*1.4;RG.oy=v.h/2-(v.h/2-RG.oy)*1.4;RG.z=nz;rgDraw()};
-$('#rgZout').onclick=()=>{const v=rgCanvasSize();RG.ox=v.w/2-(v.w/2-RG.ox)/1.4;RG.oy=v.h/2-(v.h/2-RG.oy)/1.4;RG.z/=1.4;rgDraw()};
-$('#rgFit').onclick=rgFit;
-$('#rgZslot').onclick=()=>{const s=rgSlot(RG.sel);if(s&&s.theoretical)rgZoomTo(s.theoretical.outline_px.concat(s.actual_outline_px||[]),3)};
-['#rgTT','#rgTA','#rgTO','#rgTC','#rgTL'].forEach(q=>$(q).onchange=rgDraw);
-document.addEventListener('click',e=>{const b=e.target.closest('[data-rgsel]');if(!b)return;RG.sel=+b.dataset.rgsel;RG.mode=null;rgPaint();
-  const s=rgSlot(RG.sel);if(b.closest('#g3Grid')){$('#rgCard').scrollIntoView({block:'start',behavior:'smooth'})}
-  if(s&&s.theoretical&&s.theoretical.outline_px)rgZoomTo(s.theoretical.outline_px.concat(s.actual_outline_px||[]),3)});
-$('#rgSetBL').onclick=()=>{RG.mode=RG.mode==='bl'?null:'bl';rgPaint()};
-$('#rgSetTR').onclick=()=>{RG.mode=RG.mode==='tr'?null:'tr';rgPaint()};
+  const br=s.bridges||[];
+  $('#rgBList').textContent=br.length?br.map(b=>`${b.id||'B'} ${fmt(b.l,2)}×${fmt(b.w,2)}`).join(' · '):'no bridges';
+  const ed=$('#rgBEdit').checked,sb=br.find(b=>b.id===RG.bsel);
+  $('#rgBHint').hidden=!ed;$('#rgBSize').hidden=!ed;$('#rgBDel').hidden=!(ed&&sb);
+  if(ed){const d=sb||RG.nb||br[0]||{l:0.5,w:0.5};if(document.activeElement!==$('#rgBL'))$('#rgBL').value=fmt(d.l,2);if(document.activeElement!==$('#rgBW'))$('#rgBW').value=fmt(d.w,2)}
+  rgDraw()}
+// ---- photo crop under the diagram
+async function rgCropGet(){const s=rgSlot(RG.sel),a=RG.info;if(!s||!a||!a.photo||!a.calibrated||!$('#rgTPhoto').checked)return;
+  const key=a.photo.scan_id+'|'+a.photo.time+'|'+s.slot;if(RG.crop[s.slot]&&RG.crop[s.slot].key===key||RG.cropBusy[key])return;RG.cropBusy[key]=1;
+  try{const j=await api('/api/reg/crop?margin=14&slot='+s.slot);const im=new Image();im.onload=()=>{RG.crop[s.slot]={key,img:im,b:j.bounds};rgDraw()};im.src=j.image}catch(e){}finally{delete RG.cropBusy[key]}}
+// ---- drawing
+function rgBounds(s){const th=s.theoretical;if(!th)return null;let pts=th.outline.slice();if(s.actual_outline)pts=pts.concat(s.actual_outline);
+  const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),m=3;return[Math.min(...xs)-m,Math.min(...ys)-m,Math.max(...xs)+m,Math.max(...ys)+m]}
+function rgDraw(){const c=$('#rgCanvas');if(!c||!c.offsetParent)return;const r=c.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+  if(c.width!==Math.round(r.width*dpr)||c.height!==Math.round(r.height*dpr)){c.width=Math.round(r.width*dpr);c.height=Math.round(r.height*dpr)}
+  const ctx=c.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#fff';ctx.fillRect(0,0,r.width,r.height);
+  const s=rgSlot(RG.sel);
+  if(!s||!s.theoretical){ctx.fillStyle='#888';ctx.font='14px sans-serif';ctx.fillText(RG.info&&!RG.info.photo?'Take a photo to start.':'This slot has no origin set.',20,30);RG.view=null;return}
+  // keep the frame steady while dragging so the picture doesn't jump
+  if(!(RG.view&&RG.view.slot===s.slot&&(RG.drag||RG.inSlide||RG.bdrag))){
+    const b=rgBounds(s),pad=26,k=Math.min((r.width-2*pad)/(b[2]-b[0]),(r.height-2*pad)/(b[3]-b[1]));
+    const ox=(r.width-(b[2]-b[0])*k)/2,oy=(r.height-(b[3]-b[1])*k)/2;RG.view={slot:s.slot,b,k,ox,oy}}
+  const V=RG.view,X=x=>V.ox+(x-V.b[0])*V.k,Y=y=>V.oy+(V.b[3]-y)*V.k;
+  const cr=RG.crop[s.slot];
+  if(cr&&$('#rgTPhoto').checked){ctx.globalAlpha=.4;ctx.drawImage(cr.img,X(cr.b[0]),Y(cr.b[3]),(cr.b[2]-cr.b[0])*V.k,(cr.b[3]-cr.b[1])*V.k);ctx.globalAlpha=1}
+  // mm grid
+  ctx.lineWidth=1;for(let x=Math.ceil(V.b[0]);x<=V.b[2];x++){ctx.strokeStyle=x%5?'rgba(0,0,0,.07)':'rgba(0,0,0,.16)';ctx.beginPath();ctx.moveTo(X(x),0);ctx.lineTo(X(x),r.height);ctx.stroke()}
+  for(let y=Math.ceil(V.b[1]);y<=V.b[3];y++){ctx.strokeStyle=y%5?'rgba(0,0,0,.07)':'rgba(0,0,0,.16)';ctx.beginPath();ctx.moveTo(0,Y(y));ctx.lineTo(r.width,Y(y));ctx.stroke()}
+  const poly=(pts,stroke,w,dash,fill)=>{ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(X(p[0]),Y(p[1])):ctx.moveTo(X(p[0]),Y(p[1])));ctx.closePath();
+    if(fill){ctx.fillStyle=fill;ctx.fill()}ctx.setLineDash(dash||[]);ctx.strokeStyle=stroke;ctx.lineWidth=w;ctx.stroke();ctx.setLineDash([])};
+  const path=(segs,stroke,w,dash)=>{if(!segs)return;ctx.setLineDash(dash||[]);ctx.strokeStyle=stroke;ctx.lineWidth=w;ctx.lineCap='round';ctx.beginPath();
+    for(const g of segs){if(g.kind==='hop')continue;ctx.moveTo(X(g.a[0]),Y(g.a[1]));ctx.lineTo(X(g.b[0]),Y(g.b[1]))}ctx.stroke();ctx.setLineDash([])};
+  const showPath=$('#rgTPath').checked,P=s.paths_mm||{};
+  // where it should be
+  poly(s.theoretical.outline,'#8a8a8a',1.6,[7,5]);
+  if(showPath)path(P.original,'#9a9a9a',1.3,[5,4]);
+  // where it is
+  if(s.actual_outline){poly(s.actual_outline,'#3f9f4f',2.4,null,'rgba(63,159,79,.07)');if(showPath)path(P.corrected,'#3f9f4f',2)}
+  // bridges, on the actual array if known
+  const fr=(s.frame&&(s.frame.corrected||s.frame.original));
+  if(fr)for(const b of (s.bridges||[])){const q=rgBridgePoly(fr,b);poly(q,'#3366e0',b.id===RG.bsel?2.6:1.4,null,'rgba(51,102,224,.30)')}
+  // dots
+  const dot=(p,col,rad)=>{ctx.beginPath();ctx.arc(X(p[0]),Y(p[1]),rad,0,7);ctx.fillStyle=col;ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#fff';ctx.stroke()};
+  dot(s.theoretical.origin,'#d23c32',7);
+  const e=s.effective||{};
+  const bl=s.actual_outline?s.actual_outline[0]:null,tr=s.actual_outline?s.actual_outline[2]:null;
+  if(bl)dot(bl,'#3f9f4f',9);if(tr)dot(tr,'#3366e0',9);
+  // axes glyph
+  ctx.strokeStyle='#111';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(18,r.height-62);ctx.lineTo(18,r.height-18);ctx.lineTo(62,r.height-18);ctx.stroke();
+  ctx.fillStyle='#111';ctx.font='15px sans-serif';ctx.fillText('Y',13,r.height-68);ctx.fillText('X',68,r.height-13);
+  ctx.fillStyle='#666';ctx.font='11px monospace';ctx.fillText('grid 1 mm',r.width-72,r.height-10)}
+function rgBridgePoly(fr,b){const P=(lx,ly)=>[fr.start[0]+lx*fr.ux[0]+ly*fr.uy[0],fr.start[1]+lx*fr.ux[1]+ly*fr.uy[1]];
+  const x0=b.cx-b.l/2,x1=b.cx+b.l/2,y0=b.cy-b.w/2,y1=b.cy+b.w/2;return[P(x0,y0),P(x1,y0),P(x1,y1),P(x0,y1)]}
+function rgToLocal(fr,p){const d=[p[0]-fr.start[0],p[1]-fr.start[1]];return[d[0]*fr.ux[0]+d[1]*fr.ux[1],d[0]*fr.uy[0]+d[1]*fr.uy[1]]}
+function rgMM(e){const r=$('#rgCanvas').getBoundingClientRect(),V=RG.view;return[V.b[0]+(e.clientX-r.left-V.ox)/V.k,V.b[3]-(e.clientY-r.top-V.oy)/V.k]}
+// ---- sending: one request at a time, the newest wins
+function rgAdjust(v,undoPoint){const s=rgSlot(RG.sel);if(!s)return;RG.q={slot:s.slot,dx:+v[0],dy:+v[1],theta:+v[2],undo_point:!!undoPoint};rgPump()}
+async function rgPump(){if(RG.qBusy||!RG.q)return;RG.qBusy=true;const body=RG.q;RG.q=null;
+  try{const j=await post('/api/reg/adjust',body);rgSetSlot(0,j.slot);if(RG.info)RG.info.undo=['adjust slot '+body.slot];rgPaint();if(typeof g3Paint==='function'&&g3Info)g3Paint()}
+  catch(e){say('Adjust: '+(e.message||e),'err')}finally{RG.qBusy=false;if(RG.q)rgPump()}}
+// sliders and number boxes
+for(const [r,n] of [['#rgX','#rgNX'],['#rgY','#rgNY'],['#rgT','#rgNT']]){
+  $(r).addEventListener('input',()=>{const first=!RG.inSlide;RG.inSlide=true;$(n).value=fmt(+$(r).value,2);rgAdjust([$('#rgX').value,$('#rgY').value,$('#rgT').value],first)});
+  $(r).addEventListener('change',()=>{RG.inSlide=false});
+  $(n).addEventListener('change',()=>{$(r).value=$(n).value;rgAdjust([$('#rgNX').value,$('#rgNY').value,$('#rgNT').value],true)})}
+// dragging the dots and the bridges
+$('#rgCanvas').addEventListener('pointerdown',e=>{const s=rgSlot(RG.sel);if(!s||!RG.view)return;const p=rgMM(e),k=RG.view.k,near=(q,px)=>q&&Math.hypot((q[0]-p[0])*k,(q[1]-p[1])*k)<=(px||14);
+  const fr=s.frame&&(s.frame.corrected||s.frame.original);
+  if($('#rgBEdit').checked&&fr){const lp=rgToLocal(fr,p);
+    const hit=(s.bridges||[]).slice().reverse().find(b=>Math.abs(lp[0]-b.cx)<=b.l/2+.15&&Math.abs(lp[1]-b.cy)<=b.w/2+.15);
+    if(hit){RG.bsel=hit.id;RG.bdrag={id:hit.id,off:[lp[0]-hit.cx,lp[1]-hit.cy],moved:false};$('#rgCanvas').setPointerCapture(e.pointerId);rgPaint();return}
+    const w=RG.info.area.w,h=RG.info.area.h;
+    if(lp[0]>=0&&lp[0]<=w&&lp[1]>=0&&lp[1]<=h){const L=+$('#rgBL').value||.5,W=+$('#rgBW').value||.5,br=(s.bridges||[]).slice();
+      let n=1;while(br.some(b=>b.id==='B'+n))n++;const nb={id:'B'+n,cx:+lp[0].toFixed(3),cy:+lp[1].toFixed(3),l:L,w:W};RG.nb={l:L,w:W};RG.bsel=nb.id;
+      rgBridges(br.concat([nb]));return}
+    RG.bsel=null;rgPaint();return}
+  const ao=s.actual_outline;
+  if(ao&&near(ao[2])){RG.drag={which:'tr',first:true};$('#rgCanvas').setPointerCapture(e.pointerId);return}
+  if(ao&&near(ao[0])){RG.drag={which:'bl',first:true,off:[ao[0][0]-p[0],ao[0][1]-p[1]]};$('#rgCanvas').setPointerCapture(e.pointerId);return}});
+$('#rgCanvas').addEventListener('pointermove',e=>{const s=rgSlot(RG.sel);if(!s||!RG.view)return;const p=rgMM(e);
+  if(RG.bdrag){const fr=s.frame.corrected||s.frame.original,lp=rgToLocal(fr,p),b=s.bridges.find(x=>x.id===RG.bdrag.id);if(!b)return;
+    b.cx=+(lp[0]-RG.bdrag.off[0]).toFixed(3);b.cy=+(lp[1]-RG.bdrag.off[1]).toFixed(3);RG.bdrag.moved=true;rgDraw();return}
+  if(!RG.drag)return;const o=s.theoretical.origin,[dx,dy,th]=rgVals(s);
+  if(RG.drag.which==='bl'){const nx=p[0]+RG.drag.off[0]-o[0],ny=p[1]+RG.drag.off[1]-o[1];rgAdjust([nx,ny,th],RG.drag.first)}
+  else{const bl=s.actual_outline[0],d0=[s.theoretical.outline[2][0]-o[0],s.theoretical.outline[2][1]-o[1]];
+    const t=(Math.atan2(p[1]-bl[1],p[0]-bl[0])-Math.atan2(d0[1],d0[0]))*180/Math.PI;rgAdjust([dx,dy,((t+540)%360)-180],RG.drag.first)}
+  RG.drag.first=false});
+$('#rgCanvas').addEventListener('pointerup',()=>{if(RG.bdrag){const d=RG.bdrag;RG.bdrag=null;if(d.moved)rgBridges(rgSlot(RG.sel).bridges.slice())}RG.drag=null;rgDraw()});
+async function rgBridges(list){try{RG.info=await post('/api/reg/bridges',{bridges:list});rgPaint()}catch(e){say('Bridges: '+(e.message||e),'err');rgLoad(true)}}
+$('#rgBEdit').onchange=()=>{RG.bsel=null;rgPaint()};
+for(const [q,key] of [['#rgBL','l'],['#rgBW','w']])$(q).addEventListener('change',()=>{const v=+$(q).value;if(!(v>0))return;RG.nb={l:+$('#rgBL').value,w:+$('#rgBW').value};
+  const s=rgSlot(RG.sel);if(!s||!RG.bsel)return;const br=s.bridges.map(b=>b.id===RG.bsel?{...b,[key]:v}:b);rgBridges(br)});
+$('#rgBDel').onclick=()=>{const s=rgSlot(RG.sel);if(!s||!RG.bsel)return;const br=s.bridges.filter(b=>b.id!==RG.bsel);RG.bsel=null;rgBridges(br)};
+// slot choice (pills here, Align buttons on the grid tiles)
+document.addEventListener('click',e=>{const b=e.target.closest('[data-rgsel]');if(!b)return;RG.sel=+b.dataset.rgsel;RG.bsel=null;RG.view=null;rgPaint();rgCropGet();
+  if(b.closest('#g3Grid'))$('#rgCard').scrollIntoView({block:'start',behavior:'smooth'})});
+$('#rgTPhoto').onchange=()=>{rgCropGet();rgDraw()};$('#rgTPath').onchange=rgDraw;
 const rgDo=async(what,fn)=>{RG.busy=true;try{await fn()}catch(e){say(what+': '+(e.message||e),'err')}finally{RG.busy=false}await rgLoad(true)};
-$('#rgCap').onclick=()=>rgDo('Capture',async()=>{say('Taking the photo…','ok');await post('/api/align/scan',{});await post('/api/reg/detect',{});RG.fitted=false;say('Photo taken, arrays detected','ok')});
-$('#rgDet').onclick=()=>rgDo('Detect',()=>post('/api/reg/detect',{}));
-$('#rgRedet').onclick=()=>rgDo('Detect',()=>post('/api/reg/detect',{slots:[RG.sel]}));
+async function rgUndoDo(){await rgDo('Undo',async()=>{const j=await post('/api/reg/undo',{});say('Undid: '+j.undone,'ok')})}
+$('#rgUndo').onclick=rgUndoDo;
+document.addEventListener('keydown',e=>{if(!$('#rgCard').offsetParent||/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))return;
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'&&!e.shiftKey){e.preventDefault();rgUndoDo()}
+  else if((e.key==='Delete'||e.key==='Backspace')&&$('#rgBEdit').checked&&RG.bsel){e.preventDefault();$('#rgBDel').click()}});
+$('#rgCap').onclick=()=>rgDo('Photo',async()=>{say('Taking the photo…','ok');await post('/api/align/scan',{});await post('/api/reg/detect',{});RG.crop={};say('Photo taken, arrays found','ok')});
+$('#rgDet').onclick=()=>rgDo('Find arrays',()=>post('/api/reg/detect',{}));
 $('#rgReset').onclick=()=>rgDo('Reset',()=>post('/api/reg/reset',{slot:RG.sel}));
-$('#rgResetAll').onclick=()=>{if(confirm('Put every slot back to its detected corners?'))rgDo('Reset',()=>post('/api/reg/reset',{all:true}))};
+$('#rgResetAll').onclick=()=>{if(confirm('Put every slot back to what the camera found?'))rgDo('Reset',()=>post('/api/reg/reset',{all:true}))};
 $('#rgConf').onclick=()=>rgDo('Confirm',()=>post('/api/reg/confirm',{slot:RG.sel}));
 $('#rgPush').onclick=()=>{const s=rgSlot(RG.sel);if(confirm(`Slot ${RG.sel} is outside the limits:\n${(s.problems||[]).join('\n')}\n\nPush it through anyway?`))rgDo('Push anyway',()=>post('/api/reg/confirm',{slot:RG.sel,force:true}))};
-$('#rgUnconf').onclick=()=>rgDo('Withdraw',()=>post('/api/reg/confirm',{slot:RG.sel,undo:true}));
+$('#rgUnconf').onclick=()=>rgDo('Un-confirm',()=>post('/api/reg/confirm',{slot:RG.sel,undo:true}));
 $('#rgConfAll').onclick=()=>rgDo('Confirm all',async()=>{const j=await post('/api/reg/confirm',{all:true});say(`Confirmed ${j.confirmed_now.join(', ')||'none'}`+(j.skipped.length?`; outside the limits (check, then Push anyway): ${j.skipped.join(', ')}`:''),j.skipped.length?'err':'ok')});
 $('#rgLimSave').onclick=()=>rgDo('Limits',()=>post('/api/reg/settings',{limits:{shift_mm:+$('#rgLS').value,turn_deg:+$('#rgLT').value,size_frac:(+$('#rgLZ').value)/100}}));
 $('#rgReq').onchange=e=>rgDo('Setting',()=>post('/api/reg/settings',{require:e.target.checked}));
 $('#rgG').onclick=()=>{const q=alZq();if(q===null)return;run('Corrected G-code',()=>alDownload('/api/reg/gcode'+q,'corrected.gcode'))};
-window.addEventListener('resize',()=>rgDraw());
+window.addEventListener('resize',()=>{RG.view=null;rgDraw()});
 setInterval(()=>{if(!document.hidden&&$('#rgCard').offsetParent)rgLoad()},4000);
 </script>
 </body>

@@ -149,7 +149,7 @@ kbd{font:10px var(--mono);border:1px solid var(--line2);padding:0 4px;color:var(
         <button class="sm" id="fsUseMaster" hidden style="margin-top:6px">Use the master bridges again</button>
       </div>
       <div id="fsSize" hidden style="display:grid;gap:8px;border:1px solid var(--pick);padding:10px">
-        <div class="note" style="color:var(--tx)">No camera points yet, so the size of this array is not measured. Enter its real size; the picture stretches to match.</div>
+        <div class="note" style="color:var(--tx)">No camera points yet, so this array's size comes from the Scrub tab. Change it here if this one differs; the picture stretches to match.</div>
         <div class="row">
           <label><span>Array width mm</span><input type="number" id="fsW" min="0.5" step="0.05"></label>
           <label><span>Array height mm</span><input type="number" id="fsH" min="0.5" step="0.05"></label>
@@ -1004,6 +1004,9 @@ async function fsLoad(id){
     S.w=j.w;S.h=j.h;$('#szw').value=S.w;$('#szh').value=S.h;FS.sizeKnown=!!j.size_known;
     S.rects=(j.bridges||[]).map(b=>({id:S.nid++,cx:+b.cx,cy:+b.cy,l:+b.l,w:+b.w}));S.sel=null;S.hist=[];S.fut=[];
     FS.frame=j.frame||'array';
+    // new bridges default to the Scrub tab's bridge size (the measured one) until changed here
+    const sb=j.scrub&&j.scrub.bridges&&j.scrub.bridges[0];
+    if(sb&&!FS.nbTouched){$('#nl').value=+sb.l;$('#nw').value=+sb.w;if(S.dims){S.dims.l=+sb.l;S.dims.w=+sb.w}}
     const fr=$('#fsFrame');fr.hidden=FS.frame!=='glass';
     fr.textContent=FS.frame!=='glass'?'':(j.from_reference
       ?'This is '+id+'\'s whole glass, turned like the reference photo. It starts with the reference bridges: move, resize, add or delete them to match this substrate, then Save. The G-code is then compared to the reference, bridge by bridge.'
@@ -1114,6 +1117,7 @@ $('#fsRemove').onclick=async()=>{
     else location.reload();
   }catch(e){toast('Not removed: '+(e.message||e))}
 };
+for(const id of ['nl','nw'])$('#'+id).addEventListener('input',()=>{FS.nbTouched=true});
 for(const id of ['fsW','fsH'])$('#'+id).addEventListener('change',()=>{
   const w=parseFloat($('#fsW').value),h=parseFloat($('#fsH').value);
   if(!(w>0&&h>0))return;
