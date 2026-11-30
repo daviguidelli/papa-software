@@ -2330,9 +2330,9 @@ function rgPaint(){const a=RG.info;if(!a)return;const L=a.limits;
   $('#rgReset').disabled=!s.manual;
   const pt=s.pattern||{},sm=s.seen_mm;
   const off=sm&&pt.w&&(Math.abs(Math.max(...sm)/Math.max(pt.w,pt.h)-1)>0.15||Math.abs(Math.min(...sm)/Math.min(pt.w,pt.h)-1)>0.15);
-  $('#rgPat').innerHTML=`Pattern: ${pt.own?'its own sketch':'shared (Scrub tab)'} · ${fmt(pt.w||0,2)} × ${fmt(pt.h||0,2)} mm · ${(s.bridges||[]).length} bridges`
+  $('#rgPat').innerHTML=`Size: ${fmt(pt.w||0,2)} × ${fmt(pt.h||0,2)} mm (Scrub tab) · bridges: ${pt.own?'its own sketch':'shared'} (${(s.bridges||[]).length})`
     +(sm?`<br>Camera sees this array as ${fmt(sm[0],2)} × ${fmt(sm[1],2)} mm`:'')
-    +(off?`<br><span style="color:#e0a030">⚠ The pattern size doesn't match what the camera sees, so the outline and the photo can't line up. ${pt.own?'Press <b>Use the shared pattern</b>, or':''} set the right size in Setup → Array size.</span>`:'');
+    +(off?`<br><span style="color:#e0a030">⚠ The pattern size doesn't match what the camera sees, so the outline and the photo can't line up. Set the right size in Setup → Array size (it is the Scrub tab's size).</span>`:'');
   $('#rgShared').hidden=!pt.own;$('#rgSketch').disabled=!s.sid;$('#rgSketch').title=s.sid?'Open the bridge sketcher on this slot\'s photo; its saved sketch is then used for this slot':'No substrate found in this slot on the last photo';
   const br=s.bridges||[];
   $('#rgBList').textContent=br.length?br.map(b=>`${b.id||'B'} ${fmt(b.l,2)}×${fmt(b.w,2)}`).join(' · '):'no bridges';

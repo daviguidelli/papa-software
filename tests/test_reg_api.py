@@ -234,7 +234,10 @@ def test_a_slot_with_its_own_sketch_uses_it(reg):
     r = reg.post("/api/align/pattern", json={"targets": ["S5"], "sketch": sk})
     assert r.status_code == 200, r.text
     s5, s1 = slot(reg, 5), slot(reg, 1)
-    assert s5["pattern"]["own"] and s5["pattern"]["w"] == 6.0 and s1["pattern"]["own"] is False
+    assert s5["pattern"]["own"] and s1["pattern"]["own"] is False
+    assert s5["pattern"]["w"] == W and s5["pattern"]["h"] == H                # the size is always the Scrub tab's
+    b = s5["bridges"][0]
+    assert b["cx"] == pytest.approx(3 * W / 6.0) and b["l"] == pytest.approx(0.4 * W / 6.0, abs=1e-3)   # scaled to it
     reg.post("/api/reg/bridges", json={"slot": 5, "bridges": []})
     assert slot(reg, 5)["bridges"] == [] and slot(reg, 1)["bridges"]          # shared ones untouched
     reg.post("/api/reg/undo")

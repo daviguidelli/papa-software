@@ -5009,12 +5009,18 @@ def _slot_pattern(k: int | None) -> dict | None:
 
 
 def _slot_settings(k: int | None) -> dict:
-    """The Scrub tab's settings with slot k's own size and bridges, if it has its own sketch."""
+    """The Scrub tab's settings for slot k. The array size is always the Scrub
+    tab's; a slot with its own sketch only brings its own bridges, moved and
+    sized in proportion to the Scrub tab's size."""
     st = dict(_scrub_settings())
     own = _slot_pattern(k)
     if own:
-        st["area"] = {"w": float(own["area"]["w"]), "h": float(own["area"]["h"])}
-        st["bridges"] = [dict(b) for b in own.get("bridges") or []]
+        a = scrubmod.merged(st)["area"]
+        sx = float(a["w"]) / max(1e-6, float(own["area"]["w"]))
+        sy = float(a["h"]) / max(1e-6, float(own["area"]["h"]))
+        st["bridges"] = [{**b, "cx": round(float(b["cx"]) * sx, 3), "cy": round(float(b["cy"]) * sy, 3),
+                          "l": round(float(b["l"]) * sx, 3), "w": round(float(b["w"]) * sy, 3)}
+                         for b in own.get("bridges") or []]
     return st
 
 
@@ -5064,7 +5070,7 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
             out["seen_mm"] = [round(float(np.linalg.norm(c4m[1] - c4m[0])), 2), round(float(np.linalg.norm(c4m[3] - c4m[0])), 2)]
     own_p = _slot_pattern(k)
     out["pattern"] = {"own": bool(own_p), "name": (own_p or {}).get("name") or (f"S{k} sketch" if own_p else "Scrub tab"),
-                      "w": w, "h": h}
+                      "w": w, "h": h, "sketch_size": [own_p["area"]["w"], own_p["area"]["h"]] if own_p else None}
     out["bridges"] = list(_slot_settings(k).get("bridges") or [])
     if preview:
         try:
@@ -5429,6 +5435,11 @@ def reg_bridges(payload: dict) -> dict:
     if payload.get("undo_point", True):
         _reg_snapshot(f"edit slot {k}'s bridges" if own else "edit bridges")
     if own:
+        a = scrubmod.merged(_scrub_settings())["area"]
+        sx = float(own["area"]["w"]) / max(1e-6, float(a["w"]))
+        sy = float(own["area"]["h"]) / max(1e-6, float(a["h"]))
+        bridges = [{**b, "cx": round(b["cx"] * sx, 3), "cy": round(b["cy"] * sy, 3),
+                    "l": round(b["l"] * sx, 3), "w": round(b["w"] * sy, 3)} for b in bridges]
         raw = dict(hub.cal.raw.get("alignment") or {})
         pats = dict(raw.get("patterns") or {})
         pats[f"S{int(k)}"] = {**own, "bridges": bridges}
