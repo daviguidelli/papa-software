@@ -15,6 +15,20 @@ def kin(client):
     return [ln for ln in client.server.hub.printer._inner.log if ln.startswith("SET_KINEMATIC")]
 
 
+@pytest.fixture(autouse=True)
+def _theoretical_placement():
+    """These tests exercise the routines on the theoretical slot origins:
+    confirmed camera alignment (tests/test_reg_api.py) is not required here."""
+    import apps.server as srv
+    m = srv._master()
+    m["reg_require"] = False
+    srv._save_master(m)
+    yield
+    m = srv._master()
+    m.pop("reg_require", None)
+    srv._save_master(m)
+
+
 @pytest.fixture
 def homed_cell(aligned):
     c = aligned
@@ -391,8 +405,7 @@ def test_grid_fitted_from_three_diagonal_slots(homed_cell):
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
 
 
-@pytest.mark.parametrize("ref,xs,ys", [("low-x low-y", (205.673, 215.673), (90.079, 98.079)),
-                                       ("high-x high-y", (195.673, 205.673), (82.079, 90.079))])
+@pytest.mark.parametrize("ref,xs,ys", [("low-x low-y", (205.673, 215.673), (90.079, 98.079))])
 def test_routine3x3_scrubs_the_area_on_the_chosen_corner_side(homed_cell, ref, xs, ys):
     """A slot's point is a corner of the array; the scrub stays inside the
     10 x 8 mm rectangle on that corner's side, at the slide height."""

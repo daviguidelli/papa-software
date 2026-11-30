@@ -6,6 +6,7 @@
 <title>PAPA — System validation</title>
 <link rel="icon" href="/static/papa-logo.png">
 <link rel="stylesheet" href="/static/papa.css">
+<style>#rgCard label{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:12.5px;color:var(--ink)}#rgCard label input[type=number]{width:70px;padding:4px 6px}</style>
 </head>
 <body>
 <div class="bg"></div>
@@ -357,15 +358,7 @@
       <h2>Routine 2 on the <em>3 × 3 mount</em></h2>
       <p class="note" style="margin-top:0">Routine 2's first slide (saved as <b>Slide 1 · top-left</b> in Where everything is) is grid <b>slot <span id="g3Anchor">2</span></b>; every other slot's corner is that corner moved by the mount spacing. Only slots the last substrate scan found filled run, slot 1 to 9; empty slots are skipped. Each slot: check Z, scrub (the Scrub tab pattern at the slide height), dispose, grip the next swab (swab n = pickup + n × next-swab step); park at the end.</p>
       <p class="mono" id="g3Spacing" style="font-size:12.5px"></p>
-      <label class="muted" style="font-size:12.5px">Each slot's point is the array's corner with the
-        <select id="g3Ref">
-          <option value="low-x low-y">lowest X and lowest Y (array runs toward +X, +Y)</option>
-          <option value="high-x low-y">highest X and lowest Y (array runs toward −X, +Y)</option>
-          <option value="low-x high-y">lowest X and highest Y (array runs toward +X, −Y)</option>
-          <option value="high-x high-y">highest X and highest Y (array runs toward −X, −Y)</option>
-          <option value="pattern-start">pattern's own start corner</option>
-        </select></label>
-      <p class="note" style="margin:4px 0 0">To tell: at a slot's point, jog a few mm in +X and +Y. If the tip goes over the array, it is "lowest X and lowest Y". Then tick <b>trace each pattern outline</b> and Go here: the head traces exactly the area the routine will scrub.</p>
+      <p class="note" style="margin:4px 0 0">Each slot's point is its array's <b>lowest-X, lowest-Y corner</b> (the array runs toward +X and +Y from it). Tick <b>trace each pattern outline</b> and Go here to see the area high above the slot.</p><select id="g3Ref" hidden><option value="low-x low-y">lowest X and lowest Y</option></select>
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
         <span class="muted" style="font-size:12.5px" id="g3Dirs"></span>
         <button class="sm" id="g3FlipC">Flip columns (X)</button>
@@ -391,7 +384,53 @@
         <span class="muted" style="font-size:12.5px">If every slot lands one mount off, pick the slot it really is in.</span>
       </div>
       <div id="g3Grid" style="display:grid;grid-template-columns:repeat(3,minmax(0,150px));gap:6px;margin:8px 0"></div>
-      <div class="card" style="padding:12px;margin:10px 0">
+      <div class="card" id="rgCard" style="padding:12px;margin:12px 0">
+        <p class="label" style="margin:0 0 4px">Array alignment</p>
+        <p class="note" style="margin:0 0 8px">Capture an image: the arrays are detected and each slot's scrub pattern is moved and turned onto its actual array. Check each slot, drag a corner if it is off, and confirm. Only confirmed slots scrub or get G-code. Nothing moves the printer here.</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="primary" id="rgCap">Capture image &amp; detect</button>
+          <button id="rgDet">Detect again</button>
+          <button id="rgConfAll">Confirm all within limits</button>
+          <button id="rgResetAll">Reset all to detected</button>
+          <button class="gold" id="rgG">Corrected G-code ↓</button>
+          <label class="muted" style="font-size:12.5px"><input type="checkbox" id="rgReq" checked> require confirmed alignment to scrub</label>
+        </div>
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">
+          <span class="muted" style="font-size:12.5px">Limits:</span>
+          <label class="muted" style="font-size:12.5px">shift ≤ <input id="rgLS" type="number" step="0.1" min="0.1" style="width:64px"> mm</label>
+          <label class="muted" style="font-size:12.5px">turn ≤ <input id="rgLT" type="number" step="0.5" min="0.1" style="width:64px"> °</label>
+          <label class="muted" style="font-size:12.5px">size ± <input id="rgLZ" type="number" step="1" min="1" style="width:64px"> %</label>
+          <button class="sm" id="rgLimSave">Save limits</button>
+          <span class="mono muted" id="rgInfo" style="font-size:12px"></span>
+        </div>
+        <div class="row" style="gap:12px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:12.5px">
+          <label><input type="checkbox" id="rgTT" checked> <span style="color:#ff4d4d">● - - theoretical</span></label>
+          <label><input type="checkbox" id="rgTA" checked> <span style="color:#5ad65a">● ref</span> / <span style="color:#3ca0ff">● opposite</span> / <span style="color:#5ad65a">— actual</span></label>
+          <label><input type="checkbox" id="rgTO"> <span style="color:#aaa">- - original pattern</span></label>
+          <label><input type="checkbox" id="rgTC" checked> <span style="color:#ff4dff">— corrected pattern</span></label>
+          <label><input type="checkbox" id="rgTL" checked> numbers</label>
+        </div>
+        <div style="display:flex;gap:12px;margin-top:8px;flex-wrap:wrap;align-items:flex-start">
+          <div id="rgView" style="flex:3 1 520px;position:relative;height:620px;overflow:hidden;background:#0b0b0b;border:1px solid var(--line);border-radius:4px;touch-action:none">
+            <canvas id="rgCanvas" style="position:absolute;inset:0;width:100%;height:100%"></canvas>
+            <div style="position:absolute;right:8px;top:8px;display:flex;gap:4px">
+              <button class="sm" id="rgZin">+</button><button class="sm" id="rgZout">−</button><button class="sm" id="rgFit">Fit</button><button class="sm" id="rgZslot">Zoom to slot</button>
+            </div>
+            <div class="mono" id="rgHint" style="position:absolute;left:8px;bottom:6px;font-size:12px;color:#ddd;text-shadow:0 0 3px #000">Scroll to zoom · drag to pan · drag a green/blue corner to move it · click a red origin to select its slot</div>
+          </div>
+          <div style="flex:1 1 260px;min-width:250px">
+            <div id="rgList" style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px"></div>
+            <div id="rgDetail" class="mono" style="font-size:12.5px;margin-top:10px;line-height:1.55"></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:8px">
+              <button class="sm" id="rgSetBL">Click ref corner</button><button class="sm" id="rgSetTR">Click opposite</button>
+              <button class="sm" id="rgRedet">Detect this slot</button><button class="sm" id="rgReset">Reset to detected</button>
+              <button class="sm primary" id="rgConf">Confirm</button><button class="sm danger" id="rgPush">Push anyway</button>
+              <button class="sm" id="rgUnconf" style="grid-column:span 2">Withdraw confirmation</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card" id="scOld" hidden style="padding:12px;margin:10px 0">
         <p class="label" style="margin:0 0 4px">Fine-tune each array from the camera</p>
         <p class="note" style="margin:0 0 8px">Each slot's saved point is the <b>norm</b> (red cross on its photo). Press <b>Click corners</b> on a slot and click the array's reference corner (the same corner as the norm point), then the <b>opposite</b> corner. The machine works out how far that array is shifted and turned from the norm, and moves and turns the whole scrub pattern (bridges included) to match. Up to <span id="scLim"></span> it is applied automatically; more is flagged.</p>
         <p class="mono" id="scInfo" style="font-size:12.5px;margin:0 0 6px"></p>
@@ -1969,14 +2008,14 @@ function g3Paint(){const a=g3Info;if(!a)return;
       <button class="sm" data-g3slot="${x.slot}" style="margin-top:6px;width:100%">Go here ↗</button>
       <button class="sm" data-g3own="${x.slot}" title="The tip is exactly on this slot's array corner: use these coordinates for this slot" style="margin-top:4px;width:100%">Save tip here</button>
       <div style="display:flex;gap:4px;margin-top:4px"><button class="sm" data-g3type="${x.slot}" style="flex:1">Type X/Y</button>${x.own?`<button class="sm" data-g3clr="${x.slot}" title="Back to the calculated corner" style="flex:0 0 auto">×</button>`:''}</div>
-      ${scLine(x.slot)}
-      <button class="sm" data-sccl="${x.slot}" style="margin-top:6px;width:100%">Click corners</button>
+      ${rgLine(x.slot)}
+      <button class="sm" data-rgsel="${x.slot}" style="margin-top:6px;width:100%">Align ↓</button>
       <div style="display:flex;gap:4px;margin-top:6px"><button class="sm primary" data-g3scrub="${x.slot}" title="Scrub this slot with the swab already in the jaws (Scrub tab pattern and settings)" style="flex:1">Scrub</button>
       <button class="sm" data-g3one="${x.slot}" title="Check Z, scrub, dispose, grip the next swab, park" style="flex:1">Routine</button></div>
       <button class="sm" data-g3fix="${x.slot}" title="The tip is exactly on this slot's array corner: move every calculated slot by the same correction" style="margin-top:4px;width:100%;opacity:.8">Correct all from here</button></div>`}).join('');
   const run=!!(a.status&&a.status.running)||!!(r2Info&&r2Info.status&&r2Info.status.running);
   $('#g3Run').disabled=run||S.busy||!homedXY()||!a.ready;
-  g3CkPaint();if(!scInfo)scLoad();
+  g3CkPaint();if(!scInfo)scLoad();if(!RG.info)rgLoad(true);
   $('#g3Sub').textContent=!homedXY()?'Home X and Y first':(a.problems[0]||`Slots ${a.runs.join(', ')} · ${a.runs.length} swab${a.runs.length===1?'':'s'} needed`);
 }
 $('#g3Run').onclick=()=>{const a=g3Info;if(!a)return;
@@ -2110,12 +2149,112 @@ $('#scWrap').addEventListener('click',async e=>{if(!scCur||scCur.step>1)return;c
   catch(x){$('#scStep').innerHTML='<span class="bad">'+esc(String(x.message||x))+'</span>'}});
 $('#scRedo').onclick=async()=>{if(!scCur)return;scInfo=await post('/api/slotcal/click',{slot:scCur.k,clear:true});scCur.p.bl=scCur.p.tr=null;scCur.step=0;scDraw();scPaint();g3Paint()};
 $('#scClose').onclick=()=>{$('#scPanel').hidden=true;scCur=null};
-$('#scPhoto').onclick=()=>run('New photo',async()=>{await post('/api/align/scan',{save:false});await scLoad(true);if(scCur)await scShow();g3Load(true)});
+$('#scPhoto').onclick=()=>run('New photo',async()=>{await post('/api/align/scan',{});await scLoad(true);if(scCur)await scShow();g3Load(true)});
 $('#scCal').onclick=()=>run('Calibrate the camera',async()=>{scInfo=await post('/api/slotcal/calibrate',{});scPaint();g3Paint();if(scCur)await scShow();
   say(`Camera calibrated: rms ${fmt(scInfo.fit.rms_mm,2)} mm, worst ${fmt(scInfo.fit.max_mm,2)} mm`,'ok')});
 $('#scUse').onchange=async e=>{scInfo=await post('/api/slotcal/use',{use:e.target.checked});scPaint();g3Paint()};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-sccl]');if(b)scOpen(+b.dataset.sccl)});
 setInterval(()=>{if(!document.hidden&&$('#g3Grid').offsetParent)scLoad()},4000);
+
+// ======== Array alignment workspace ========
+// All maths uses full-resolution image px; the canvas only draws. Screen = full * z + (ox, oy).
+var RG={info:null,img:null,full:[1,1],z:1,ox:0,oy:0,sel:1,mode:null,drag:null,pan:null,photoKey:null,t:0,busy:false};
+const rgCol={empty:'#777','no origin':'#777',incomplete:'#e0a030','to confirm':'#e0a030',flagged:'#ff4d4d',confirmed:'#5ad65a',pushed:'#ff9a3c','no calibration':'#777'};
+function rgSlot(k){return typeof RG!=="undefined"&&RG&&RG.info&&RG.info.slots.find(s=>s.slot===k)}
+function rgLine(k){const s=rgSlot(k);if(!s)return '';const m=s.measure;
+  return `<span class="mono" style="font-size:11px;color:${rgCol[s.status]||'#aaa'}">${esc(s.status)}${m?` · Δ ${m.dx>=0?'+':''}${fmt(m.dx,2)}, ${m.dy>=0?'+':''}${fmt(m.dy,2)} · ${m.theta_deg>=0?'+':''}${fmt(m.theta_deg,2)}°`:''}</span>`}
+async function rgLoad(force){if(RG.busy||RG.drag)return;if(!force&&Date.now()-RG.t<4000)return;RG.t=Date.now();
+  try{RG.info=await api('/api/reg')}catch(e){return}
+  const ph=RG.info.photo,key=ph?ph.scan_id+'|'+ph.time:null;
+  if(key&&key!==RG.photoKey){RG.photoKey=key;try{const p=await api('/api/reg/photo');RG.full=p.full;const im=new Image();im.onload=()=>{RG.img=im;if(!RG.fitted){rgFit();RG.fitted=true}rgDraw()};im.src=p.image}catch(e){}}
+  rgPaint();rgDraw();if(typeof g3Paint==='function'&&g3Info)g3Paint()}
+function rgPaint(){const a=RG.info;if(!a)return;const L=a.limits;
+  for(const [q,v] of [['#rgLS',L.shift_mm],['#rgLT',L.turn_deg],['#rgLZ',Math.round(L.size_frac*100)]])if(document.activeElement!==$(q))$(q).value=v;
+  if(document.activeElement!==$('#rgReq'))$('#rgReq').checked=a.require!==false;
+  $('#rgInfo').textContent=`array ${fmt(a.area.w,2)} × ${fmt(a.area.h,2)} mm (Scrub tab) · camera: ${a.calibration||'not calibrated'}`+(a.photo?` · photo ${a.photo.time}`:' · no photo yet');
+  $('#rgList').innerHTML=a.slots.map(s=>`<button class="sm" data-rgsel="${s.slot}" style="border:${s.slot===RG.sel?'2px solid #fff':'1px solid var(--line)'};color:${rgCol[s.status]||'#aaa'}"><b>${s.slot}</b> ${esc(s.status)}</button>`).join('');
+  const s=rgSlot(RG.sel),d=$('#rgDetail');
+  if(!s){d.textContent='';return}
+  const m=s.measure,th=s.theoretical,f2=v=>v==null?'–':fmt(v,3);
+  d.innerHTML=`<b style="font-size:15px">Slot ${s.slot}</b> · <span style="color:${rgCol[s.status]}">${esc(s.status)}</span>${s.source?` · ${s.source==='manual'?'adjusted by hand':'detected'}`:''}${s.confidence!=null?` · confidence ${Math.round(s.confidence*100)} %`:''}<br>`
+   +`theoretical origin X ${th?f2(th.origin[0]):'–'} Y ${th?f2(th.origin[1]):'–'}<br>`
+   +(m?`actual origin X ${f2(m.origin_actual[0])} Y ${f2(m.origin_actual[1])}<br>opposite corner X ${f2(m.opposite_actual[0])} Y ${f2(m.opposite_actual[1])}<br>`
+     +`<b>ΔX ${m.dx>=0?'+':''}${fmt(m.dx,3)} mm · ΔY ${m.dy>=0?'+':''}${fmt(m.dy,3)} mm · θ ${m.theta_deg>=0?'+':''}${fmt(m.theta_deg,3)}°</b><br>size ${fmt(m.size*100,1)} %${m.edge_theta_deg!=null?` · edges ${fmt(m.edge_theta_deg,2)}°`:''}<br>`:'')
+   +(s.problems&&s.problems.length?`<span class="bad">⚠ ${esc(s.problems.join('; '))}</span><br>`:'')
+   +(s.note?`<span class="muted">${esc(s.note)}</span><br>`:'')
+   +(s.confirmed?`<span class="good">${s.forced?'pushed anyway':'confirmed'}</span>`:'');
+  $('#rgConf').disabled=!(m&&s.ok&&!s.confirmed);$('#rgPush').hidden=!(m&&!s.ok&&!s.confirmed);$('#rgUnconf').disabled=!s.confirmed;
+  $('#rgReset').disabled=!s.manual;
+  $('#rgSetBL').classList.toggle('pri',RG.mode==='bl');$('#rgSetTR').classList.toggle('pri',RG.mode==='tr');
+  $('#rgHint').textContent=RG.mode?`Click the ${RG.mode==='bl'?'reference (lowest X, lowest Y)':'opposite'} corner of slot ${RG.sel}'s array`:'Scroll to zoom · drag to pan · drag a green/blue corner to move it · click a red origin to select its slot';}
+function rgCanvasSize(){const c=$('#rgCanvas'),r=$('#rgView').getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+  if(c.width!==Math.round(r.width*dpr)||c.height!==Math.round(r.height*dpr)){c.width=Math.round(r.width*dpr);c.height=Math.round(r.height*dpr)}return{w:r.width,h:r.height,dpr}}
+function rgFit(){const v=rgCanvasSize();RG.z=Math.min(v.w/RG.full[0],v.h/RG.full[1]);RG.ox=(v.w-RG.full[0]*RG.z)/2;RG.oy=(v.h-RG.full[1]*RG.z)/2;rgDraw()}
+function rgZoomTo(pts,f){if(!pts||!pts.length)return;const v=rgCanvasSize();const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+  const cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2,sp=Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys),20)*(f||3);
+  RG.z=Math.min(v.w,v.h)/sp;RG.ox=v.w/2-cx*RG.z;RG.oy=v.h/2-cy*RG.z;rgDraw()}
+function rgDraw(){const c=$('#rgCanvas');if(!c.offsetParent)return;const v=rgCanvasSize(),ctx=c.getContext('2d');
+  ctx.setTransform(v.dpr,0,0,v.dpr,0,0);ctx.clearRect(0,0,v.w,v.h);
+  ctx.setTransform(v.dpr*RG.z,0,0,v.dpr*RG.z,v.dpr*RG.ox,v.dpr*RG.oy);
+  if(RG.img)ctx.drawImage(RG.img,0,0,RG.full[0],RG.full[1]);
+  const a=RG.info;if(!a)return;const lw=1/RG.z,on=q=>$(q).checked;
+  const poly=(pts,col,dash,w)=>{if(!pts)return;ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.setLineDash(dash?[6*lw,4*lw]:[]);ctx.strokeStyle=col;ctx.lineWidth=(w||1.6)*lw;ctx.stroke();ctx.setLineDash([])};
+  const dot=(p,col,r)=>{if(!p)return;ctx.beginPath();ctx.arc(p[0],p[1],(r||5)*lw,0,7);ctx.fillStyle=col;ctx.fill();ctx.lineWidth=1.2*lw;ctx.strokeStyle='#000';ctx.stroke()};
+  const segs=(list,col,dash,w)=>{if(!list)return;ctx.setLineDash(dash?[4*lw,4*lw]:[]);ctx.strokeStyle=col;ctx.lineWidth=(w||1.2)*lw;ctx.beginPath();
+    list.forEach(g=>{if(g.kind==='hop')return;ctx.moveTo(g.a[0],g.a[1]);ctx.lineTo(g.b[0],g.b[1])});ctx.stroke();ctx.setLineDash([])};
+  for(const s of a.slots){const th=s.theoretical,sel=s.slot===RG.sel;
+    if(on('#rgTO')&&s.preview)segs(s.preview.original,'rgba(200,200,200,.7)',true);
+    if(on('#rgTC')&&s.preview)segs(s.preview.corrected,'#ff4dff',false,sel?1.6:1.1);
+    if(on('#rgTT')&&th&&th.outline_px){poly(th.outline_px,'#ff4d4d',true,sel?1.8:1.2);dot(th.origin_px,'#ff4d4d',sel?6:4.5)}
+    if(on('#rgTA')){if(s.actual_outline_px)poly(s.actual_outline_px,'#5ad65a',false,sel?2:1.4);
+      const e=s.effective||{};
+      let bl=e.bl&&e.bl.px,tr=e.tr&&e.tr.px;if(RG.drag&&RG.drag.k===s.slot){if(RG.drag.which==='bl')bl=RG.drag.p;else tr=RG.drag.p}
+      dot(bl,'#5ad65a',sel?7:5);dot(tr,'#3ca0ff',sel?7:5)}
+    if(on('#rgTL')&&th&&th.origin_px){ctx.font=`bold ${18*lw}px monospace`;ctx.fillStyle=sel?'#fff':'#ffd2d2';ctx.strokeStyle='#000';ctx.lineWidth=3*lw;
+      const tx=th.origin_px[0]-22*lw,ty=th.origin_px[1]+20*lw;ctx.strokeText(String(s.slot),tx,ty);ctx.fillText(String(s.slot),tx,ty)}}}
+function rgToFull(e){const r=$('#rgView').getBoundingClientRect();return[(e.clientX-r.left-RG.ox)/RG.z,(e.clientY-r.top-RG.oy)/RG.z]}
+function rgNear(p,q,px){return q&&Math.hypot((p[0]-q[0])*RG.z,(p[1]-q[1])*RG.z)<=(px||12)}
+let rgSendT=0,rgSendP=null;
+async function rgSend(k,which,p,final){rgSendP={k,which,p};const now=Date.now();if(!final&&now-rgSendT<180)return;rgSendT=now;
+  try{const j=await post('/api/reg/corner',{slot:k,which,x:p[0],y:p[1]});const i=RG.info.slots.findIndex(s=>s.slot===k);if(i>=0)RG.info.slots[i]=j.slot;rgPaint();rgDraw()}
+  catch(e){say('Corner: '+(e.message||e),'err')}}
+$('#rgView').addEventListener('wheel',e=>{e.preventDefault();const r=$('#rgView').getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,f=Math.exp(-e.deltaY*0.0015);
+  const nz=Math.min(40,Math.max(0.02,RG.z*f));RG.ox=mx-(mx-RG.ox)*nz/RG.z;RG.oy=my-(my-RG.oy)*nz/RG.z;RG.z=nz;rgDraw()},{passive:false});
+$('#rgView').addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const p=rgToFull(e),s=rgSlot(RG.sel);$('#rgView').setPointerCapture(e.pointerId);
+  if(RG.mode){const which=RG.mode;RG.mode=null;rgSend(RG.sel,which,p,true);if(which==='bl'&&!(s&&s.effective&&s.effective.tr))RG.mode='tr';rgPaint();return}
+  const e_=(s&&s.effective)||{};
+  for(const w of ['bl','tr'])if(e_[w]&&rgNear(p,e_[w].px)){RG.drag={k:RG.sel,which:w,p};return}
+  RG.pan={x:e.clientX,y:e.clientY,ox:RG.ox,oy:RG.oy,moved:false}});
+$('#rgView').addEventListener('pointermove',e=>{if(RG.drag){RG.drag.p=rgToFull(e);rgDraw();rgSend(RG.drag.k,RG.drag.which,RG.drag.p,false);return}
+  if(RG.pan){const dx=e.clientX-RG.pan.x,dy=e.clientY-RG.pan.y;if(Math.hypot(dx,dy)>3)RG.pan.moved=true;RG.ox=RG.pan.ox+dx;RG.oy=RG.pan.oy+dy;rgDraw()}});
+$('#rgView').addEventListener('pointerup',e=>{if(RG.drag){const d=RG.drag;RG.drag=null;rgSend(d.k,d.which,d.p,true);return}
+  if(RG.pan&&!RG.pan.moved&&RG.info){const p=rgToFull(e);const hit=RG.info.slots.find(s=>s.theoretical&&s.theoretical.origin_px&&rgNear(p,s.theoretical.origin_px,30));if(hit){RG.sel=hit.slot;rgPaint();rgDraw()}}
+  RG.pan=null});
+$('#rgZin').onclick=()=>{const v=rgCanvasSize();const nz=RG.z*1.4;RG.ox=v.w/2-(v.w/2-RG.ox)*1.4;RG.oy=v.h/2-(v.h/2-RG.oy)*1.4;RG.z=nz;rgDraw()};
+$('#rgZout').onclick=()=>{const v=rgCanvasSize();RG.ox=v.w/2-(v.w/2-RG.ox)/1.4;RG.oy=v.h/2-(v.h/2-RG.oy)/1.4;RG.z/=1.4;rgDraw()};
+$('#rgFit').onclick=rgFit;
+$('#rgZslot').onclick=()=>{const s=rgSlot(RG.sel);if(s&&s.theoretical)rgZoomTo(s.theoretical.outline_px.concat(s.actual_outline_px||[]),3)};
+['#rgTT','#rgTA','#rgTO','#rgTC','#rgTL'].forEach(q=>$(q).onchange=rgDraw);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-rgsel]');if(!b)return;RG.sel=+b.dataset.rgsel;RG.mode=null;rgPaint();
+  const s=rgSlot(RG.sel);if(b.closest('#g3Grid')){$('#rgCard').scrollIntoView({block:'start',behavior:'smooth'})}
+  if(s&&s.theoretical&&s.theoretical.outline_px)rgZoomTo(s.theoretical.outline_px.concat(s.actual_outline_px||[]),3)});
+$('#rgSetBL').onclick=()=>{RG.mode=RG.mode==='bl'?null:'bl';rgPaint()};
+$('#rgSetTR').onclick=()=>{RG.mode=RG.mode==='tr'?null:'tr';rgPaint()};
+const rgDo=async(what,fn)=>{RG.busy=true;try{await fn()}catch(e){say(what+': '+(e.message||e),'err')}finally{RG.busy=false}await rgLoad(true)};
+$('#rgCap').onclick=()=>rgDo('Capture',async()=>{say('Taking the photo…','ok');await post('/api/align/scan',{});await post('/api/reg/detect',{});RG.fitted=false;say('Photo taken, arrays detected','ok')});
+$('#rgDet').onclick=()=>rgDo('Detect',()=>post('/api/reg/detect',{}));
+$('#rgRedet').onclick=()=>rgDo('Detect',()=>post('/api/reg/detect',{slots:[RG.sel]}));
+$('#rgReset').onclick=()=>rgDo('Reset',()=>post('/api/reg/reset',{slot:RG.sel}));
+$('#rgResetAll').onclick=()=>{if(confirm('Put every slot back to its detected corners?'))rgDo('Reset',()=>post('/api/reg/reset',{all:true}))};
+$('#rgConf').onclick=()=>rgDo('Confirm',()=>post('/api/reg/confirm',{slot:RG.sel}));
+$('#rgPush').onclick=()=>{const s=rgSlot(RG.sel);if(confirm(`Slot ${RG.sel} is outside the limits:\n${(s.problems||[]).join('\n')}\n\nPush it through anyway?`))rgDo('Push anyway',()=>post('/api/reg/confirm',{slot:RG.sel,force:true}))};
+$('#rgUnconf').onclick=()=>rgDo('Withdraw',()=>post('/api/reg/confirm',{slot:RG.sel,undo:true}));
+$('#rgConfAll').onclick=()=>rgDo('Confirm all',async()=>{const j=await post('/api/reg/confirm',{all:true});say(`Confirmed ${j.confirmed_now.join(', ')||'none'}`+(j.skipped.length?`; outside the limits (check, then Push anyway): ${j.skipped.join(', ')}`:''),j.skipped.length?'err':'ok')});
+$('#rgLimSave').onclick=()=>rgDo('Limits',()=>post('/api/reg/settings',{limits:{shift_mm:+$('#rgLS').value,turn_deg:+$('#rgLT').value,size_frac:(+$('#rgLZ').value)/100}}));
+$('#rgReq').onchange=e=>rgDo('Setting',()=>post('/api/reg/settings',{require:e.target.checked}));
+$('#rgG').onclick=()=>{const q=alZq();if(q===null)return;run('Corrected G-code',()=>alDownload('/api/reg/gcode'+q,'corrected.gcode'))};
+window.addEventListener('resize',()=>rgDraw());
+setInterval(()=>{if(!document.hidden&&$('#rgCard').offsetParent)rgLoad()},4000);
 </script>
 </body>
 </html>

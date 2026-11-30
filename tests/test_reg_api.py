@@ -1,0 +1,151 @@
+"""Array alignment through the API: corners on the photo -> translation and
+turn -> corrected scrub pattern; confirmation gates running and G-code."""
+import math
+
+import numpy as np
+import pytest
+
+from tests.test_align_api import aligned  # noqa: F401  (fixture)
+from tests.test_validate import api, saved  # noqa: F401  (fixtures)
+
+W, H = 10.0, 8.0
+NORMS = {1: (150.0, 120.0), 3: (250.0, 120.0), 7: (150.0, 220.0), 9: (250.0, 220.0)}
+
+
+@pytest.fixture
+def reg(aligned):
+    a, srv = aligned, aligned.server
+    m = srv._master()
+    for key in ("slot_corners", "slot_clicks", "slot_auto", "slot_confirm", "cam_fit", "reg_limits", "reg_require",
+                "corner_ref"):
+        m.pop(key, None)
+    srv._save_master(m)
+    a.post("/api/scrub/sketch", json={"substrate": {"w": W, "h": H},
+                                      "bridges": [{"id": "B1", "cx": 3, "cy": 2, "l": 2, "w": 1}]})
+    mock = srv.hub.printer._inner
+    mock.homed, mock.z = "xyz", 40.0
+    a.post("/api/guard/floor", json={"z": 39.0})
+    a.post("/api/scrub/start-here", json={})
+    for k, (x, y) in NORMS.items():
+        assert a.post("/api/routine3x3/slot-corner", json={"slot": k, "x": x, "y": y}).status_code == 200
+    a.post("/api/align/scan", json={"save": False})
+    yield a
+    m = srv._master()
+    for key in ("slot_corners", "slot_clicks", "slot_auto", "slot_confirm", "reg_limits", "reg_require"):
+        m.pop(key, None)
+    srv._save_master(m)
+
+
+def px(a, mm):
+    return a.server._mm_to_view([mm], a.server.hub.align_scan)[0].tolist()
+
+
+def set_array(a, k, d=(0.0, 0.0), theta=0.0):
+    """Click the corners of slot k's array placed d mm off and turned theta."""
+    ot = np.array(NORMS[k])
+    oa = ot + d
+    t = math.radians(theta)
+    tr = oa + [W * math.cos(t) - H * math.sin(t), W * math.sin(t) + H * math.cos(t)]
+    for which, p in (("bl", oa), ("tr", tr)):
+        x, y = px(a, p)
+        r = a.post("/api/reg/corner", json={"slot": k, "which": which, "x": x, "y": y})
+        assert r.status_code == 200, r.text
+    return r.json()["slot"]
+
+
+def slot(a, k):
+    return next(s for s in a.get("/api/reg").json()["slots"] if s["slot"] == k)
+
+
+def test_theoretical_overlay_and_empty_slots(reg):
+    s = slot(reg, 1)
+    assert s["theoretical"]["origin"] == pytest.approx([150, 120])
+    assert s["theoretical"]["outline"][2] == pytest.approx([160, 128])          # +X +Y corner
+    assert s["status"] == "empty" and s["theoretical"]["origin_px"] is not None
+
+
+def test_corners_give_translation_turn_and_a_corrected_pattern(reg):
+    s = set_array(reg, 9, (0.4, -0.25), 1.5)
+    m = s["measure"]
+    assert m["dx"] == pytest.approx(0.4, abs=0.02) and m["dy"] == pytest.approx(-0.25, abs=0.02)
+    assert m["theta_deg"] == pytest.approx(1.5, abs=0.1) and s["status"] == "to confirm" and s["source"] == "manual"
+    assert s["preview"]["original"] and len(s["preview"]["original"]) == len(s["preview"]["corrected"])
+    srv = reg.server
+    with pytest.raises(Exception):                         # not confirmed: refused
+        srv._slot_scrub(9)
+    r = reg.post("/api/reg/confirm", json={"slot": 9})
+    assert r.status_code == 200 and 9 in r.json()["confirmed_now"]
+    st = srv._slot_scrub(9)
+    exp = srv.regmod.corrected_settings(srv._scrub_settings(), NORMS[9], m["origin_actual"], m["theta_deg"],
+                                        srv.hub.machine.axes)
+    assert (st["start"]["x"], st["start"]["y"]) == pytest.approx((exp["start"]["x"], exp["start"]["y"]))
+    assert st["rotation_deg"] == pytest.approx(m["theta_deg"])
+    # moving a corner withdraws the confirmation
+    set_array(reg, 9, (0.5, -0.25), 1.5)
+    assert slot(reg, 9)["status"] == "to confirm"
+    with pytest.raises(Exception):
+        srv._slot_scrub(9)
+
+
+def test_outside_the_limits_needs_push_anyway(reg):
+    s = set_array(reg, 3, (6.0, 0.0), 0.0)                 # 6 mm off: limit 5 mm
+    assert s["status"] == "flagged" and any("shifted" in p for p in s["problems"])
+    r = reg.post("/api/reg/confirm", json={"slot": 3})
+    assert r.status_code == 409
+    r = reg.post("/api/reg/confirm", json={"all": True})
+    assert 3 in r.json()["skipped"]
+    r = reg.post("/api/reg/confirm", json={"slot": 3, "force": True})
+    assert r.status_code == 200 and slot(reg, 3)["status"] == "pushed"
+    assert reg.server._slot_scrub(3)["start"]["x"] == pytest.approx(256.0, abs=0.05)
+    # the limits are the operator's: widen them and it is within
+    reg.post("/api/reg/settings", json={"limits": {"shift_mm": 7}})
+    assert slot(reg, 3)["ok"]
+
+
+def test_each_array_independent_and_gcode_only_for_confirmed(reg):
+    set_array(reg, 1, (0.3, 0.0), -1.0)
+    set_array(reg, 7, (-0.2, 0.4), 2.0)
+    reg.post("/api/reg/confirm", json={"slot": 1})
+    s1, s7 = reg.server._slot_scrub(1), None
+    assert s1["rotation_deg"] == pytest.approx(-1.0, abs=0.1)
+    g = reg.get("/api/reg/gcode", params={"slots": "1", "z": 41})
+    assert g.status_code == 200 and "slot 1" in g.text and "G1 Z41.000" in g.text
+    assert reg.get("/api/reg/gcode", params={"slots": "1,7"}).status_code == 409     # 7 not confirmed
+    reg.post("/api/reg/confirm", json={"slot": 7})
+    g = reg.get("/api/reg/gcode")                                                     # every confirmed slot
+    assert "slot 1" in g.text and "slot 7" in g.text
+    s7 = reg.server._slot_scrub(7)
+    assert s7["rotation_deg"] == pytest.approx(2.0, abs=0.1) and s7["start"] != s1["start"]
+
+
+def test_reset_new_photo_and_require_switch(reg):
+    set_array(reg, 9, (0.2, 0.2), 0.5)
+    reg.post("/api/reg/reset", json={"slot": 9})
+    assert slot(reg, 9)["status"] in ("empty", "to confirm", "flagged")     # back to the detected corners (if any)
+    set_array(reg, 9, (0.2, 0.2), 0.5)
+    reg.post("/api/reg/confirm", json={"slot": 9})
+    reg.post("/api/align/scan", json={"save": False})                       # a new photo: start afresh
+    assert slot(reg, 9)["status"] != "confirmed"
+    with pytest.raises(Exception):
+        reg.server._slot_scrub(9)
+    reg.post("/api/reg/settings", json={"require": False})                  # theoretical placement
+    st = reg.server._slot_scrub(9)
+    assert st["rotation_deg"] == 0 and st["start"]["x"] == pytest.approx(250.0)
+
+
+def test_detection_never_gives_one_array_to_two_slots(reg):
+    j = reg.post("/api/reg/detect", json={}).json()
+    centres = []
+    for s in j["slots"]:
+        if s.get("actual_outline"):
+            c = np.mean(s["actual_outline"], axis=0)
+            assert all(np.linalg.norm(c - u) > 2 for u in centres)
+            centres.append(c)
+
+
+def test_photo_is_for_display_only(reg):
+    p = reg.get("/api/reg/photo").json()
+    assert 0 < p["scale"] <= 1 and p["full"][0] >= 100
+    # corners are always sent and stored in full-resolution px, whatever the display scale
+    s = set_array(reg, 1, (0.0, 0.0), 0.0)
+    assert s["measure"]["dx"] == pytest.approx(0, abs=0.02)

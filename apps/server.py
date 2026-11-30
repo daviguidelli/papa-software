@@ -27,6 +27,7 @@ from papa.ops import routine as routinemod
 from papa.ops import zhome as zhomemod
 from papa.ops import alignment as alignmod
 from papa.ops import reference as refmod
+from papa.ops import registration as regmod
 from papa.vision import correction as corrmod
 from papa.vision.electrodes import ElectrodeParams
 from papa.ops.guard import Guard, GuardedPrinter, ZFloorError
@@ -4299,36 +4300,36 @@ def _grid_plan(payload: dict | None = None) -> dict:
 
 
 def _slot_scrub(k: int, force: bool = False) -> dict:
-    """The Scrub tab's pattern and settings, started from slot k's point (the
-    chosen corner of its array), at the slide height (else the Scrub tab's Z)."""
+    """The Scrub tab's pattern and settings for slot k, at the slide height (else
+    the Scrub tab's Z). With confirmed alignment required (default), it is
+    placed on the confirmed actual array (papa.ops.registration); an
+    unconfirmed slot is refused. Otherwise it is placed on the theoretical
+    origin."""
     cell = next((c for c in _grid_plan({"slots": [k]})["cells"] if c["slot"] == k), None)
     if cell is None or cell["corner"] is None:
-        raise HTTPException(400, f"Slot {k} has no corner yet: set it (Save tip here / Type X/Y) or save "
+        raise HTTPException(400, f"Slot {k} has no theoretical origin yet: set it (Save tip here / Type X/Y) or save "
                                  "Routine 2's first slide.")
-    s = dict(_scrub_settings())
-    area = scrubmod.merged(s)["area"]
-    bx, by = cell["corner"]
-    turn = 0.0
-    meas = _slot_measure(k, cell) if _master().get("slotcal_use", True) else None
-    if meas and meas.get("corner"):
-        if not meas["applied"] and not force:
-            raise HTTPException(409, f"Slot {k}: the clicked array is {'; '.join(meas['problems'])}. Check the clicks "
-                                     "or run it on purpose.")
-        bx, by = meas["corner"]
-        turn = float(meas["turn_deg"])
-    tx, ty = _pattern_top_left(bx, by, float(area["h"]), float(area["w"]))
-    if turn:
-        import math
-        c_, s_ = math.cos(math.radians(turn)), math.sin(math.radians(turn))
-        vx, vy = tx - bx, ty - by                           # turn the whole array about its clicked corner
-        tx, ty = bx + c_ * vx - s_ * vy, by + s_ * vx + c_ * vy
     z = zhomemod.absolute(_zhome_settings(), "slide_mm")
     if z is None:
-        z = (s.get("start") or {}).get("z")
+        z = (_scrub_settings().get("start") or {}).get("z")
     if z is None:
         raise HTTPException(400, "Set the slide height (Routine 2 setup) or the Scrub tab's start first.")
-    s["start"] = {"x": round(tx, 4), "y": round(ty, 4), "z": float(z), "ref": hub.guard.ref}
-    s["rotation_deg"] = round(turn, 4)
+    ot = cell["corner"]
+    if _reg_require():
+        r = _reg_slot(k, cell=cell)
+        if r.get("status") not in ("confirmed", "pushed"):
+            why = {"flagged": "its alignment is outside the limits (" + "; ".join(r.get("problems") or []) + ")",
+                   "to confirm": "its alignment is not confirmed yet",
+                   "empty": "no array found or set on this photo", "incomplete": "only one corner is set",
+                   "no calibration": "the camera is not calibrated"}.get(r.get("status"), r.get("status"))
+            raise HTTPException(409, f"Slot {k}: {why}. Review it in Array alignment and confirm (or turn off "
+                                     "'require confirmed alignment').")
+        mm_ = r["measure"]
+        s = regmod.corrected_settings(_scrub_settings(), ot, mm_["origin_actual"], mm_["theta_deg"],
+                                      hub.machine.axes, float(z))
+    else:
+        s = regmod.corrected_settings(_scrub_settings(), ot, ot, 0.0, hub.machine.axes, float(z))
+    s["start"] = {**s["start"], "ref": hub.guard.ref}
     return s
 
 
@@ -4894,6 +4895,330 @@ def slotcal_use(payload: dict) -> dict:
     m["slotcal_use"] = bool(payload.get("use"))
     _save_master(m)
     return slotcal_info()
+
+
+# ---------- electrode-array registration (papa.ops.registration) ----------
+# State kept apart, per slot, all in straightened full-resolution image px,
+# tagged with the photo they belong to (a new photo starts afresh):
+#   slot_auto    detected corners {bl, tr, corners4, confidence}
+#   slot_clicks  corners set by hand {bl, tr} (each overrides the detected one)
+#   slot_confirm the corners the operator confirmed {bl, tr, forced}
+# The corrected scrub pattern is never stored: it is rebuilt from the Scrub
+# tab's original pattern every time it is needed.
+
+REG_LIMITS = {"shift_mm": 5.0, "turn_deg": 20.0, "size_frac": 0.30}     # the operator's values
+
+
+def _reg_limits() -> dict:
+    return {**REG_LIMITS, **(_master().get("reg_limits") or {})}
+
+
+def _reg_require() -> bool:
+    return bool(_master().get("reg_require", True))
+
+
+def _photo_tag(sc: dict | None) -> tuple:
+    return (sc.get("scan_id"), sc.get("time")) if sc else (None, None)
+
+
+def _fresh(rec: dict | None, sc: dict | None) -> dict | None:
+    if not rec or sc is None or (rec.get("scan"), rec.get("time")) != _photo_tag(sc):
+        return None
+    return rec
+
+
+def _reg_area() -> tuple[float, float]:
+    a = scrubmod.merged(_scrub_settings())["area"]
+    return float(a["w"]), float(a["h"])
+
+
+def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview: bool = False) -> dict:
+    """Everything about slot k on the current photo: theoretical origin and
+    outline, detected / hand-set / effective corners, the measurement, its
+    problems, confirmation, status; with preview, the original and corrected
+    scrub paths in image px."""
+    import numpy as np
+
+    sc = sc if sc is not None else hub.align_scan
+    cell = cell or next((c for c in _grid_plan()["cells"] if c["slot"] == k), None)
+    w, h = _reg_area()
+    axes = hub.machine.axes
+    m = _master()
+    auto = _fresh((m.get("slot_auto") or {}).get(str(k)), sc)
+    man = _fresh((m.get("slot_clicks") or {}).get(str(k)), sc)
+    conf = _fresh((m.get("slot_confirm") or {}).get(str(k)), sc)
+    out: dict[str, Any] = {"slot": k, "theoretical": None, "auto": auto, "manual": man, "status": "empty"}
+    if cell is None or cell["corner"] is None:
+        out["status"] = "no origin"
+        return out
+    ot = np.asarray(cell["corner"], float)
+    th_out = regmod.theoretical_outline(ot, w, h, axes)
+    v = _mm_to_view(th_out, sc) if sc is not None else None
+    out["theoretical"] = {"origin": ot.round(4).tolist(), "outline": th_out.round(4).tolist(),
+                          "origin_px": None if v is None else v[0].round(2).tolist(),
+                          "outline_px": None if v is None else v.round(2).tolist()}
+    eff = {}
+    for which in ("bl", "tr"):
+        if man and man.get(which):
+            eff[which] = (man[which], "manual")
+        elif auto and auto.get(which):
+            eff[which] = (auto[which], "auto")
+    out["effective"] = {k_: {"px": v_[0], "source": v_[1]} for k_, v_ in eff.items()}
+    if len(eff) < 2:
+        out["status"] = "empty" if not eff else "incomplete"
+        if auto and auto.get("note") and not eff:
+            out["note"] = auto["note"]
+        return out
+    mm = _view_to_mm([eff["bl"][0], eff["tr"][0]], sc)
+    if mm is None:
+        out["status"] = "no calibration"
+        return out
+    c4 = None
+    if auto and auto.get("corners4") and eff["bl"][1] == "auto" and eff["tr"][1] == "auto":
+        c4 = _view_to_mm(auto["corners4"], sc)
+    meas = regmod.measure(ot, w, h, axes, mm[0], mm[1], c4)
+    probs = regmod.check(meas, _reg_limits())
+    st = regmod.corrected_settings(_scrub_settings(), ot, mm[0], meas["theta_deg"], axes)
+    if (st.get("start") or {}).get("z") is None:
+        st["start"] = {**(st.get("start") or {}), "z": float(hub.machine.limits["z"][1])}
+    probs += regmod.footprint_problems(st, hub.machine)
+    act = regmod.transform(th_out, ot, mm[0], meas["theta_deg"])
+    av = _mm_to_view(act, sc)
+    out.update({"measure": {k_: (round(v_, 4) if isinstance(v_, float) else v_) for k_, v_ in meas.items()},
+                "problems": probs, "ok": not probs,
+                "actual_outline": act.round(4).tolist(), "actual_outline_px": av.round(2).tolist(),
+                "source": "manual" if "manual" in (eff["bl"][1], eff["tr"][1]) else "auto",
+                "confidence": (auto or {}).get("confidence") if eff["bl"][1] == eff["tr"][1] == "auto" else None})
+    same = conf and conf.get("bl") == eff["bl"][0] and conf.get("tr") == eff["tr"][0]
+    out["confirmed"] = bool(same)
+    out["forced"] = bool(same and conf.get("forced"))
+    out["status"] = ("pushed" if out["forced"] else "confirmed") if same else ("flagged" if probs else "to confirm")
+    if preview:
+        def px(paths):
+            pts = np.array([p for g in paths for p in (g["a"], g["b"])], float)
+            if not len(pts):
+                return []
+            vv = _mm_to_view(pts, sc)
+            return [{"kind": g["kind"], "a": vv[2 * i].round(2).tolist(), "b": vv[2 * i + 1].round(2).tolist()}
+                    for i, g in enumerate(paths)]
+        base = regmod.corrected_settings(_scrub_settings(), ot, ot, 0.0, axes)
+        out["preview"] = {"original": px(regmod.path_points(base, axes)), "corrected": px(regmod.path_points(st, axes))}
+    return out
+
+
+def _reg_detect(k: int, sc: dict, used: list) -> dict:
+    """Find slot k's array in its own part of the photo: the copper-pattern
+    detector, then the candidate whose size matches the array (w x h) and whose
+    reference corner is nearest the theoretical origin; one physical array is
+    never given to two slots (`used`)."""
+    import numpy as np
+
+    from papa.vision import electrodes as el
+
+    tag = {"scan": sc.get("scan_id"), "time": sc.get("time")}
+    cell = next((c for c in _grid_plan()["cells"] if c["slot"] == k), None)
+    if cell is None or cell["corner"] is None:
+        return {**tag, "note": "no theoretical origin"}
+    view = _view_image(sc)
+    H, W = view.shape[:2]
+    ot = np.asarray(cell["corner"], float)
+    w, h = _reg_area()
+    quad = _slot_cell_quad(k)
+    if quad is None:
+        th = _mm_to_view(regmod.theoretical_outline(ot, w, h, hub.machine.axes), sc)
+        if th is None:
+            return {**tag, "note": "camera not calibrated"}
+        c0 = th.mean(0)
+        r = 1.6 * float(np.ptp(th, axis=0).max())
+        quad = np.array([c0 - r, c0 + [r, -r], c0 + r, c0 + [-r, r]])
+    (x0, y0), (x1, y1) = quad.min(0), quad.max(0)
+    pad = 0.1 * max(x1 - x0, y1 - y0)
+    X0, Y0, X1, Y1 = int(max(0, x0 - pad)), int(max(0, y0 - pad)), int(min(W, x1 + pad)), int(min(H, y1 + pad))
+    if X1 - X0 < 20 or Y1 - Y0 < 20:
+        return {**tag, "note": "slot outside the photo"}
+    found = el.detect(np.ascontiguousarray(view[Y0:Y1, X0:X1]))
+    best, best_score = None, None
+    lim = _reg_limits()
+    d0 = float(np.hypot(*regmod.array_extent(w, h, hub.machine.axes)))
+    for a in found:
+        cv_ = np.asarray(a.corners, float) + [X0, Y0]
+        cm = _view_to_mm(cv_, sc)
+        if cm is None:
+            return {**tag, "note": "camera not calibrated"}
+        s = cm.sum(1)
+        bl, tr = cm[int(np.argmin(s))], cm[int(np.argmax(s))]           # lowest X+Y and highest X+Y corners
+        size = float(np.linalg.norm(tr - bl) / d0)
+        dist = float(np.linalg.norm(bl - ot))
+        centre = cm.mean(0)
+        if any(np.linalg.norm(centre - u) < 2.0 for u in used):
+            continue                                                     # already another slot's array
+        score = abs(size - 1) * 10 + dist
+        if best_score is None or score < best_score:
+            order = np.argsort(np.arctan2(*(cm - centre).T[::-1]))      # BL, BR, TR, TL by angle from the centre
+            c4 = cm[order]
+            c4 = np.roll(c4, -int(np.argmin(c4.sum(1))), axis=0)
+            best, best_score = (cv_, bl, tr, size, dist, centre, c4), score
+    if best is None:
+        return {**tag, "note": "no array found in this slot"}
+    cv_, bl, tr, size, dist, centre, c4 = best
+    used.append(centre)
+    conf = max(0.0, 1.0 - abs(size - 1) / max(1e-6, float(lim.get("size_frac") or 0.3)))
+    conf *= max(0.0, 1.0 - dist / max(1e-6, float(lim.get("shift_mm") or 5.0)))
+    to_px = lambda mm_: _mm_to_view([mm_], sc)[0].round(2).tolist()
+    return {**tag, "bl": to_px(bl), "tr": to_px(tr), "corners4": [_mm_to_view([p], sc)[0].round(2).tolist() for p in c4],
+            "confidence": round(conf, 3)}
+
+
+@app.get("/api/reg")
+def reg_info(preview: bool = True) -> dict:
+    sc = hub.align_scan
+    plan = _grid_plan()
+    slots = [_reg_slot(c["slot"], sc, c, preview=preview) for c in plan["cells"]]
+    return {"photo": {"scan_id": sc.get("scan_id"), "time": sc.get("time")} if sc else None,
+            "calibrated": _cam_fit() is not None or _camera_axes()[0] is not None,
+            "calibration": "norm points" if _cam_fit() is not None else ("camera points" if _camera_axes()[0] is not None else None),
+            "limits": _reg_limits(), "require": _reg_require(), "area": dict(zip(("w", "h"), _reg_area())),
+            "slots": slots}
+
+
+@app.get("/api/reg/photo")
+def reg_photo() -> dict:
+    """The straightened photo for the GUI (downscaled for display only: every
+    coordinate the GUI sends back is in full-resolution px)."""
+    import cv2
+
+    sc = _scan_or_400()
+    view = _view_image(sc)
+    H, W = view.shape[:2]
+    k = min(1.0, 2600 / W)
+    small = cv2.resize(view, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1 else view
+    return {"image": _jpeg(cv2.cvtColor(small, cv2.COLOR_RGB2BGR), 88), "scale": k, "full": [W, H]}
+
+
+def _reg_save(key: str, k: int, rec: dict | None) -> None:
+    m = _master()
+    d = dict(m.get(key) or {})
+    if rec is None:
+        d.pop(str(k), None)
+    else:
+        d[str(k)] = rec
+    m[key] = d
+    _save_master(m)
+
+
+@app.post("/api/reg/detect")
+def reg_detect(payload: dict | None = None) -> dict:
+    """Detect the arrays (all slots, or {slots: [...]}) on the current photo.
+    Hand-set corners stay (they override); nothing moves."""
+    sc = _scan_or_400()
+    want = (payload or {}).get("slots") or list(range(1, 10))
+    used: list = []
+    for k in want:
+        _reg_save("slot_auto", int(k), _reg_detect(int(k), sc, used))
+    return reg_info()
+
+
+@app.post("/api/reg/corner")
+def reg_corner(payload: dict) -> dict:
+    """Set a corner by hand: {slot, which: "bl"|"tr", x, y} in full-resolution
+    image px. Clears that slot's confirmation (it no longer matches)."""
+    sc = _scan_or_400()
+    k = int(payload.get("slot") or 0)
+    which = payload.get("which")
+    if not 1 <= k <= 9 or which not in ("bl", "tr"):
+        raise HTTPException(400, "slot 1-9 and which: bl or tr")
+    try:
+        pt = [round(float(payload["x"]), 2), round(float(payload["y"]), 2)]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(400, "x and y in image px") from exc
+    cur = dict(_fresh((_master().get("slot_clicks") or {}).get(str(k)), sc) or {})
+    cur.update({which: pt, "scan": sc.get("scan_id"), "time": sc.get("time")})
+    _reg_save("slot_clicks", k, cur)
+    return {"slot": _reg_slot(k, sc, preview=True)}
+
+
+@app.post("/api/reg/reset")
+def reg_reset(payload: dict) -> dict:
+    """Back to the detected corners: {slot} or {all: true}."""
+    ks = range(1, 10) if payload.get("all") else [int(payload.get("slot") or 0)]
+    for k in ks:
+        _reg_save("slot_clicks", k, None)
+    return reg_info()
+
+
+@app.post("/api/reg/confirm")
+def reg_confirm(payload: dict) -> dict:
+    """Confirm {slot} (or {all: true}: every slot that is within the limits).
+    A slot outside the limits is only confirmed with {slot, force: true}
+    (Push anyway). {slot, undo: true} withdraws a confirmation."""
+    sc = _scan_or_400()
+    ks = range(1, 10) if payload.get("all") else [int(payload.get("slot") or 0)]
+    done, skipped = [], []
+    for k in ks:
+        if payload.get("undo"):
+            _reg_save("slot_confirm", k, None)
+            continue
+        r = _reg_slot(k, sc)
+        if "measure" not in r:
+            if not payload.get("all"):
+                raise HTTPException(400, f"Slot {k}: no array corners to confirm ({r['status']}).")
+            continue
+        if not r["ok"] and not payload.get("force"):
+            if payload.get("all"):
+                skipped.append(k)
+                continue
+            raise HTTPException(409, f"Slot {k}: {'; '.join(r['problems'])}. Use Push anyway to run it regardless.")
+        _reg_save("slot_confirm", k, {"bl": r["effective"]["bl"]["px"], "tr": r["effective"]["tr"]["px"],
+                                      "forced": not r["ok"], "scan": sc.get("scan_id"), "time": sc.get("time"),
+                                      "at": time.strftime("%H:%M:%S")})
+        done.append(k)
+    return {**reg_info(), "confirmed_now": done, "skipped": skipped}
+
+
+@app.post("/api/reg/settings")
+def reg_settings(payload: dict) -> dict:
+    """{limits: {shift_mm, turn_deg, size_frac}} and/or {require: bool}."""
+    m = _master()
+    if payload.get("limits") is not None:
+        lim = dict(_reg_limits())
+        for k in ("shift_mm", "turn_deg", "size_frac"):
+            if payload["limits"].get(k) is not None:
+                v = float(payload["limits"][k])
+                if v <= 0:
+                    raise HTTPException(400, f"{k} must be above 0")
+                lim[k] = v
+        m["reg_limits"] = lim
+    if payload.get("require") is not None:
+        m["reg_require"] = bool(payload["require"])
+    _save_master(m)
+    return reg_info(preview=False)
+
+
+@app.get("/api/reg/gcode")
+def reg_gcode(slots: str = "", z: float | None = None) -> Response:
+    """Corrected G-code for confirmed slots (comma separated, default every
+    confirmed slot), one after the other; travel between arrays is a lift and
+    a move, separate from each array's pattern. Unconfirmed or invalid slots
+    are refused."""
+    want = [int(v) for v in slots.split(",") if v.strip()] or \
+        [r["slot"] for r in reg_info(preview=False)["slots"] if r.get("confirmed")]
+    if not want:
+        raise HTTPException(400, "No confirmed slot: confirm the alignment first.")
+    parts = [f"; PAPA: corrected scrub patterns for slots {', '.join(map(str, want))}"]
+    for k in want:
+        st = _slot_scrub(k)
+        if z is not None:
+            st["start"] = {**st["start"], "z": float(z)}
+        r = _reg_slot(k)
+        mm_ = r.get("measure") or {}
+        head = (f"\n; ===== slot {k}: dX {mm_.get('dx', 0):+.3f} dY {mm_.get('dy', 0):+.3f} mm, "
+                f"turn {mm_.get('theta_deg', 0):+.3f} deg ({r.get('status')}) =====")
+        try:
+            parts.append(scrubmod.to_gcode(st, hub.machine.axes, head))
+        except scrubmod.ScrubError as exc:
+            raise HTTPException(400, f"Slot {k}: {exc}") from exc
+    return Response("\n".join(parts), media_type="text/plain",
+                    headers={"Content-Disposition": f'attachment; filename="slots_{"-".join(map(str, want))}_corrected.gcode"'})
 
 
 @app.post("/api/routine2/stop")
