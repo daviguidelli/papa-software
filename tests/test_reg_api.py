@@ -241,3 +241,15 @@ def test_a_slot_with_its_own_sketch_uses_it(reg):
     assert len(slot(reg, 5)["bridges"]) == 1
     reg.post("/api/reg/shared", json={"slot": 5})
     assert slot(reg, 5)["pattern"]["own"] is False
+
+
+def test_pair_a_clicked_corner_with_a_saved_slot_corner(reg):
+    srv = reg.server
+    n0 = reg.get("/api/run/setup").json()["camera"]["points"]
+    x, y = px(reg, NORMS[9])
+    r = reg.post("/api/run/camera/pair", json={"x": x, "y": y, "slot": 9})
+    assert r.status_code == 200, r.text
+    c = r.json()["camera"]
+    assert c["points"] == n0 + 1 and c["list"][-1]["mm"] == pytest.approx(list(NORMS[9]))
+    assert c["list"][-1]["view_px"] == pytest.approx([x, y], abs=0.5)
+    assert reg.post("/api/run/camera/pair", json={"x": x, "y": y, "slot": 42}).status_code == 400

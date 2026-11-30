@@ -183,6 +183,12 @@ def view_order(corners_view: np.ndarray) -> np.ndarray:
     return c[np.argsort(np.arctan2(c[:, 1] - m[1], c[:, 0] - m[0]))]   # -135, -45, 45, 135 deg
 
 
+def overlap_keep(found: list[np.ndarray], frac: float = 0.4) -> list[int]:
+    """Indices of the finds to keep (in their original order): see _drop_overlaps."""
+    kept = _drop_overlaps(found, frac)
+    return [i for i, c in enumerate(found) if any(c is k for k in kept)]
+
+
 def _drop_overlaps(found: list[np.ndarray], frac: float = 0.4) -> list[np.ndarray]:
     """One array is sometimes found twice: whole, and again as a part of it
     (e.g. one half of its fingers). Keep the larger; drop any find that lies

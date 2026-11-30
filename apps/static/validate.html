@@ -316,9 +316,10 @@
         <div>
           <b style="font-size:14px">Camera points</b> <span class="muted" id="ruCamSum" style="font-size:12.5px"></span>
           <ol class="note" style="margin:6px 0 8px 18px;padding:0;line-height:1.6">
-            <li>Click a small mark on the photo (screw head, hole, pen dot). Scroll to zoom, drag to move the photo.</li>
-            <li>Jog the swab tip (left panel) until it sits exactly over that mark.</li>
-            <li>Press <b>Pair</b>. Do 4–5 marks spread across the plate.</li>
+            <li>Click a point on the photo. Scroll to zoom, drag to move the photo.</li>
+            <li><b>Saved slot corner:</b> if you clicked an array's lowest-X, lowest-Y corner, pick that slot and press <b>Pair with slot corner</b> (no jogging). Only use a slot whose substrate hasn't moved since its corner was saved.</li>
+            <li><b>Any other mark:</b> jog the tip exactly over it and press <b>Pair with the tip position</b>.</li>
+            <li>Do at least 3, spread across the plate (more is better).</li>
           </ol>
           <div id="ruCamView" style="position:relative;height:460px;background:#111;border:1px solid var(--line);border-radius:6px;overflow:hidden;touch-action:none;cursor:crosshair">
             <canvas id="ruCam" style="display:block;width:100%;height:100%"></canvas>
@@ -326,7 +327,9 @@
             <p class="muted" id="ruCamEmpty" style="position:absolute;left:12px;top:8px;margin:0">Take a photo (step 2) first.</p>
           </div>
           <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
-            <button class="gold" id="ruPair" disabled>Pair with the tip position</button>
+            <select id="ruPairSlot" title="Which slot's saved corner you clicked"></select>
+            <button class="gold" id="ruPairSlotGo" disabled>Pair with slot corner</button>
+            <button id="ruPair" disabled>Pair with the tip position</button>
             <span class="mono muted" id="ruMark" style="font-size:12.5px">No mark clicked</span>
             <button class="sm" id="ruCamClear">Delete all points</button>
           </div>
@@ -2442,7 +2445,7 @@ window.addEventListener('resize',()=>{RG.view=null;rgDraw()});
 setInterval(()=>{if(!document.hidden&&$('#rgCard').offsetParent)rgLoad()},4000);
 // ======== Run tab: setup, photo, check, run ========
 var RU={setup:null,img:null,full:[1,1],photoKey:null,z:1,ox:0,oy:0,mark:null,pan:null,status:null,timer:null};
-async function ruLoad(){try{RU.setup=await api('/api/run/setup')}catch(e){}ruPaintSetup();await rgLoad(true);ruPhoto();ruPaintMap();ruPaintRun();ruPoll()}
+async function ruLoad(){try{RU.setup=await api('/api/run/setup')}catch(e){}ruPaintSetup();await rgLoad(true);ruPaintSetup();ruPhoto();ruPaintMap();ruPaintRun();ruPoll()}
 function ruPaintSetup(){const s=RU.setup;if(!s)return;const c=s.camera;
   const chk=(ok,t)=>`<span style="color:${ok?'#5ad65a':'#e0a030'}">${ok?'✓':'○'} ${t}</span>`;
   $('#ruChecks').innerHTML=chk(c.ok,`camera${c.points?` (${c.points} pts)`:''}`)+chk(s.array.w>0,`array ${fmt(s.array.w,2)}×${fmt(s.array.h,2)} mm`)
@@ -2456,6 +2459,9 @@ function ruPaintSetup(){const s=RU.setup;if(!s)return;const c=s.camera;
   const m=s.array.measured;$('#ruMeas').textContent=m?`camera measures ${fmt(m[0],2)} × ${fmt(m[1],2)} mm`:'';$('#ruUseMeas').hidden=!m;
   if(document.activeElement!==$('#ruSlide'))$('#ruSlide').value=s.slide.mm==null?'':s.slide.mm;
   $('#ruSlideAbs').textContent=s.slide.abs!=null?`= Z ${fmt(s.slide.abs,3)}`:'not set';
+  {const sel=$('#ruPairSlot'),prev=sel.value,sl=((RG.info&&RG.info.slots)||[]).filter(x=>x.theoretical);
+   sel.innerHTML=sl.map(x=>`<option value="${x.slot}">slot ${x.slot} corner (X ${fmt(x.theoretical.origin[0],2)}, Y ${fmt(x.theoretical.origin[1],2)})</option>`).join('');
+   if([...sel.options].some(o=>o.value===prev))sel.value=prev}
   $('#ruSlots').textContent=`Slot points (each array's lowest-X, lowest-Y corner on the printer): ${s.slots.set} of ${s.slots.of} set. Change them in the Autonomous tab (3 × 3 grid).`;
   ruCamDraw()}
 // ---- camera photo for pairing marks (full-size px; the canvas only zooms)
@@ -2480,8 +2486,9 @@ $('#ruCamView').addEventListener('pointerdown',e=>{if(e.target.closest('button')
 $('#ruCamView').addEventListener('pointermove',e=>{if(!RU.pan)return;const dx=e.clientX-RU.pan.x,dy=e.clientY-RU.pan.y;if(Math.hypot(dx,dy)>4)RU.pan.moved=true;
   if(RU.pan.moved){RU.ox=RU.pan.ox+dx;RU.oy=RU.pan.oy+dy;ruCamDraw()}});
 $('#ruCamView').addEventListener('pointerup',e=>{const p=RU.pan;RU.pan=null;if(!p||p.moved||!RU.img)return;const r=$('#ruCamView').getBoundingClientRect();
-  RU.mark=[(e.clientX-r.left-RU.ox)/RU.z,(e.clientY-r.top-RU.oy)/RU.z];$('#ruMark').textContent=`Mark at ${fmt(RU.mark[0],0)}, ${fmt(RU.mark[1],0)} px — now jog the tip onto it`;$('#ruPair').disabled=false;ruCamDraw()});
-$('#ruPair').onclick=()=>run('Camera point paired',async()=>{RU.setup=await post('/api/run/camera/pair',{x:RU.mark[0],y:RU.mark[1]});RU.mark=null;$('#ruPair').disabled=true;$('#ruMark').textContent='Paired. Click the next mark.';ruPaintSetup();rgLoad(true)});
+  RU.mark=[(e.clientX-r.left-RU.ox)/RU.z,(e.clientY-r.top-RU.oy)/RU.z];$('#ruMark').textContent=`Point at ${fmt(RU.mark[0],0)}, ${fmt(RU.mark[1],0)} px`;$('#ruPair').disabled=false;$('#ruPairSlotGo').disabled=!$('#ruPairSlot').value;ruCamDraw()});
+$('#ruPair').onclick=()=>run('Camera point paired',async()=>{RU.setup=await post('/api/run/camera/pair',{x:RU.mark[0],y:RU.mark[1]});RU.mark=null;$('#ruPair').disabled=$('#ruPairSlotGo').disabled=true;$('#ruMark').textContent='Paired. Click the next mark.';ruPaintSetup();rgLoad(true)});
+$('#ruPairSlotGo').onclick=()=>{const k=+$('#ruPairSlot').value;run(`Paired with slot ${k}'s corner`,async()=>{RU.setup=await post('/api/run/camera/pair',{x:RU.mark[0],y:RU.mark[1],slot:k});RU.mark=null;$('#ruPair').disabled=$('#ruPairSlotGo').disabled=true;$('#ruMark').textContent='Paired. Click the next corner.';ruPaintSetup();rgLoad(true)})};
 $('#ruPts').onclick=e=>{const b=e.target.closest('[data-rudel]');if(!b)return;run('Point deleted',async()=>{RU.setup=await post('/api/run/camera/delete',{index:+b.dataset.rudel});ruPaintSetup();rgLoad(true)})};
 $('#ruCamClear').onclick=()=>{if(confirm('Delete every camera point?'))run('Camera points cleared',async()=>{RU.setup=await post('/api/run/camera/delete',{all:true});ruPaintSetup();rgLoad(true)})};
 $('#ruArrSave').onclick=()=>run('Array size saved',async()=>{RU.setup=await post('/api/run/array',{w:+$('#ruW').value,h:+$('#ruH').value});ruPaintSetup();rgLoad(true)});

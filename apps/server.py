@@ -2530,6 +2530,12 @@ def _restore_scan() -> None:
                               "views": [np.asarray(v, np.float64) for v in st.get("views") or []],
                               "mounts": [None if m is None else np.asarray(m, np.float64) for m in st.get("mounts") or []],
                               "mount_manual": set(st.get("mount_manual") or [])}
+        if sc["views"] and not sc["manual"]:
+            # a scan saved before duplicate finds were dropped: drop them now
+            keep = alignmod.overlap_keep(sc["views"])
+            if len(keep) < len(sc["views"]):
+                sc["views"] = [sc["views"][i] for i in keep]
+                sc["mounts"] = [sc["mounts"][i] if i < len(sc["mounts"]) else None for i in keep]
         _render_scan(sc)
         hub.align_scan = sc
         print(f"restored scan #{st.get('scan_id')} from before the restart", flush=True)
@@ -5112,10 +5118,10 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
     c_mm = th_mm.mean(0)
     hx, hy = 0.52 * abs(GRID_COL_MM[0]), 0.52 * abs(GRID_ROW_MM[1])    # this slot's own mount, a bit wider
     q_ = _mm_to_view(np.array([c_mm + [-hx, hy], c_mm + [hx, hy], c_mm + [hx, -hy], c_mm + [-hx, -hy]]), sc)
-    if q_ is not None:
-        quad = q_
-    else:
-        quad = _slot_cell_quad(k)
+    if q_ is None:
+        # without camera points nothing found can be put into printer mm: say so plainly
+        return {**tag, "note": "camera not calibrated yet: pair camera points in Setup, then take the photo again"}
+    quad = q_
     if quad is None:
         th = _mm_to_view(regmod.theoretical_outline(ot, w, h, hub.machine.axes), sc)
         if th is None:
@@ -5485,7 +5491,26 @@ def run_camera_pair(payload: dict) -> dict:
     m = _master()
     if m.pop("cam_fit", None) is not None:          # an older calibration would otherwise win
         _save_master(m)
-    align_teach({"px": px, "view": "corrected", "image_size": [W, H]})
+    if payload.get("slot"):
+        # pair with a slot corner saved on the printer instead of the tip position
+        k = int(payload["slot"])
+        cell = next((c for c in _grid_plan()["cells"] if c["slot"] == k), None)
+        if cell is None or cell["corner"] is None:
+            raise HTTPException(400, f"Slot {k} has no saved corner.")
+        size = next((list(sz) for sz in corrmod.PHOTO_MODES if corrmod.get_correction(sz).output_size == (W, H)), None)
+        if size is None:
+            raise HTTPException(400, "this photo's size has no lens calibration")
+        pts = _camera_points()
+        if pts["points_px"] and list(pts["photo_size"]) != size:
+            raise HTTPException(400, f"the saved points were clicked on {pts['photo_size'][0]} x "
+                                     f"{pts['photo_size'][1]} frames; delete them to change size")
+        orig = corrmod.get_correction(size).to_original([px])[0].tolist()
+        pts["points_px"].append([round(orig[0], 2), round(orig[1], 2)])
+        pts["points_mm"].append([round(float(cell["corner"][0]), 3), round(float(cell["corner"][1]), 3)])
+        pts["photo_size"] = size
+        _patch_calibration({"detection": {"camera_to_machine": pts}})
+    else:
+        align_teach({"px": px, "view": "corrected", "image_size": [W, H]})
     if hub.align_scan:
         _render_scan(hub.align_scan)
     return _run_setup()
