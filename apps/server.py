@@ -2532,10 +2532,9 @@ def _restore_scan() -> None:
                               "mount_manual": set(st.get("mount_manual") or [])}
         if sc["views"] and not sc["manual"]:
             # a scan saved before duplicate finds were dropped: drop them now
-            keep = alignmod.overlap_keep(sc["views"])
-            if len(keep) < len(sc["views"]):
-                sc["views"] = [sc["views"][i] for i in keep]
-                sc["mounts"] = [sc["mounts"][i] if i < len(sc["mounts"]) else None for i in keep]
+            joined = alignmod.join_split(sc["views"])
+            if len(joined) < len(sc["views"]) and not sc["mount_manual"]:
+                sc["views"], sc["mounts"] = joined, [None] * len(joined)
         _render_scan(sc)
         hub.align_scan = sc
         print(f"restored scan #{st.get('scan_id')} from before the restart", flush=True)
@@ -5180,12 +5179,21 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
     X0, Y0, X1, Y1 = int(max(0, x0 - pad)), int(max(0, y0 - pad)), int(min(W, x1 + pad)), int(min(H, y1 + pad))
     if X1 - X0 < 20 or Y1 - Y0 < 20:
         return {**tag, "note": "slot outside the photo"}
-    found = el.detect(np.ascontiguousarray(view[Y0:Y1, X0:X1]))
+    import cv2
+
+    # the arrays the scan found on the whole photo (pieces split at a bridge
+    # already joined), those whose centre is in this slot's mount; if none,
+    # look again in this part of the photo alone
+    poly = np.float32(quad)
+    cands = [np.asarray(v, float) for v in (sc.get("views") or [])
+             if cv2.pointPolygonTest(poly, tuple(float(t) for t in np.asarray(v, float).mean(0)), False) >= 0]
+    if not cands:
+        found = el.detect(np.ascontiguousarray(view[Y0:Y1, X0:X1]))
+        cands = alignmod.join_split([np.asarray(a.corners, float) + [X0, Y0] for a in found])
     best, best_score = None, None
     lim = _reg_limits()
     d0 = float(np.hypot(*regmod.array_extent(w, h, hub.machine.axes)))
-    for a in found:
-        cv_ = np.asarray(a.corners, float) + [X0, Y0]
+    for cv_ in cands:
         cm = _view_to_mm(cv_, sc)
         if cm is None:
             return {**tag, "note": "camera not calibrated"}

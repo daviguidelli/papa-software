@@ -183,6 +183,41 @@ def view_order(corners_view: np.ndarray) -> np.ndarray:
     return c[np.argsort(np.arctan2(c[:, 1] - m[1], c[:, 0] - m[0]))]   # -135, -45, 45, 135 deg
 
 
+def join_split(found: list[np.ndarray], gap_frac: float = 0.2) -> list[np.ndarray]:
+    """One array is sometimes found as two pieces, split where its fingers
+    pause for a bridge (or found whole AND as a piece). Join any two finds
+    whose combined rectangle is barely bigger than the two of them: a thin gap
+    between side-by-side pieces, or one inside the other. Arrays in different
+    slots are far apart, so their combined rectangle is mostly empty and they
+    stay apart."""
+    import cv2
+
+    def area(c: np.ndarray) -> float:
+        return float(abs(cv2.contourArea(np.float32(c))))
+    out = [np.asarray(c, np.float64).reshape(4, 2) for c in found]
+    changed = True
+    while changed and len(out) > 1:
+        changed = False
+        for i in range(len(out)):
+            for j in range(i + 1, len(out)):
+                pts = np.float32(np.r_[out[i], out[j]])
+                rect = cv2.minAreaRect(pts)
+                u = float(rect[1][0] * rect[1][1])
+                big = max(area(out[i]), area(out[j]))
+                if u <= 0:
+                    continue
+                inter, _ = cv2.intersectConvexConvex(np.float32(out[i]), np.float32(out[j]))
+                covered = area(out[i]) + area(out[j]) - float(inter)
+                if (u - covered) / u <= gap_frac and u >= big:
+                    merged = view_order(cv2.boxPoints(rect))
+                    out = [c for k, c in enumerate(out) if k not in (i, j)] + [merged]
+                    changed = True
+                    break
+            if changed:
+                break
+    return out
+
+
 def overlap_keep(found: list[np.ndarray], frac: float = 0.4) -> list[int]:
     """Indices of the finds to keep (in their original order): see _drop_overlaps."""
     kept = _drop_overlaps(found, frac)
@@ -223,7 +258,7 @@ def find(rgb: np.ndarray, params: elec.ElectrodeParams | None = None,
     if not corr.supported(size):
         raise ValueError(f"no lens calibration for {size[0]} x {size[1]} frames")
     view = corrected if corrected is not None else corr.get_correction(size).correct_image(rgb)
-    found = _drop_overlaps([view_order(f.corners) for f in elec.detect(view, params)])
+    found = _drop_overlaps(join_split([view_order(f.corners) for f in elec.detect(view, params)]))
     if not found:
         return []
     row = 0.5 * float(np.median([np.linalg.norm(c[2] - c[1]) for c in found]))

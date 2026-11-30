@@ -396,3 +396,16 @@ def test_an_array_found_twice_whole_and_half_counts_once():
     other = np.array([[200, 0], [300, 0], [300, 80], [200, 80]], float)   # a different array
     kept = _drop_overlaps([half, whole, other])
     assert len(kept) == 2 and any(np.allclose(k, whole) for k in kept) and any(np.allclose(k, other) for k in kept)
+
+
+def test_an_array_split_at_its_bridge_gap_is_joined_but_neighbours_stay_apart():
+    import numpy as np
+
+    from papa.ops.alignment import join_split
+
+    def R(x0, y0, x1, y1):
+        return np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], float)
+    j = join_split([R(0, 0, 120, 200), R(130, 0, 250, 200)])              # the two halves either side of a bridge
+    assert len(j) == 1 and np.ptp(j[0][:, 0]) == 250 and np.ptp(j[0][:, 1]) == 200
+    assert len(join_split([R(0, 0, 250, 200), R(130, 0, 250, 200)])) == 1  # whole and a half
+    assert len(join_split([R(0, 0, 250, 200), R(560, 0, 810, 200)])) == 2  # arrays in neighbouring slots
