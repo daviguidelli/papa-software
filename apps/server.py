@@ -5528,7 +5528,9 @@ def _run_setup() -> dict:
     zs = _zhome_settings()
     return {"camera": cam,
             "array": {"w": w, "h": h, "measured": meas, "bridges": len(_scrub_settings().get("bridges") or [])},
-            "slots": {"set": sum(1 for c in plan["cells"] if c["corner"] is not None), "of": len(plan["cells"])},
+            "slots": {"set": sum(1 for c in plan["cells"] if c["corner"] is not None), "of": len(plan["cells"]),
+                      "own": sum(1 for c in plan["cells"] if c["own"]),
+                      "points": [{"slot": c["slot"], "xy": c["corner"], "own": c["own"]} for c in plan["cells"]]},
             "slide": {"mm": zs.get("slide_mm"), "abs": zhomemod.absolute(zs, "slide_mm")}}
 
 

@@ -352,7 +352,11 @@
             <span class="muted mono" id="ruSlideAbs" style="font-size:12.5px"></span>
           </div>
         </div>
-        <p class="muted" id="ruSlots" style="font-size:12.5px;margin:0"></p>
+        <div>
+          <b style="font-size:14px">Slot points</b> <span class="muted" style="font-size:12.5px">each array's lowest-X, lowest-Y corner on the printer: the red origin in step 3</span>
+          <div id="ruSlotPts" style="display:grid;grid-template-columns:repeat(3,minmax(0,220px));gap:8px;margin-top:8px"></div>
+          <p class="muted" id="ruSlots" style="font-size:12.5px;margin:6px 0 0"></p>
+        </div>
       </div>
     </details>
 
@@ -2463,7 +2467,11 @@ function ruPaintSetup(){const s=RU.setup;if(!s)return;const c=s.camera;
   {const sel=$('#ruPairSlot'),prev=sel.value,sl=((RG.info&&RG.info.slots)||[]).filter(x=>x.theoretical);
    sel.innerHTML=sl.map(x=>`<option value="${x.slot}">slot ${x.slot} corner (X ${fmt(x.theoretical.origin[0],2)}, Y ${fmt(x.theoretical.origin[1],2)})</option>`).join('');
    if([...sel.options].some(o=>o.value===prev))sel.value=prev}
-  $('#ruSlots').textContent=`Slot points (each array's lowest-X, lowest-Y corner on the printer): ${s.slots.set} of ${s.slots.of} set. Change them in the Autonomous tab (3 × 3 grid).`;
+  $('#ruSlots').textContent=`${s.slots.own} of ${s.slots.of} typed or saved by hand (used exactly); the rest are filled in from them. "Tip here" saves where the tip is now.`;
+  if(!$('#ruSlotPts').contains(document.activeElement))$('#ruSlotPts').innerHTML=(s.slots.points||[]).map(p=>`<div style="border:1px solid var(--line);padding:6px 8px;border-radius:4px">
+    <div class="row" style="justify-content:space-between"><b>Slot ${p.slot}</b><span class="muted" style="font-size:11px">${p.own?'saved':'filled in'}</span></div>
+    <div class="row" style="gap:4px;margin-top:4px;align-items:center;font-size:12px"><span>X</span><input type="number" step="0.001" data-spx="${p.slot}" value="${p.xy?p.xy[0]:''}" style="width:78px"><span>Y</span><input type="number" step="0.001" data-spy="${p.slot}" value="${p.xy?p.xy[1]:''}" style="width:78px"></div>
+    <div class="row" style="gap:4px;margin-top:4px"><button class="sm" data-spsave="${p.slot}">Save</button><button class="sm" data-sphere="${p.slot}">Tip here</button></div></div>`).join('');
   ruCamDraw()}
 // ---- camera photo for pairing marks (full-size px; the canvas only zooms)
 async function ruPhoto(){const a=RG.info;$('#ruPhotoInfo').textContent=a&&a.photo?`photo ${a.photo.time}`:'no photo yet';
@@ -2502,6 +2510,11 @@ $('#ruPair').onclick=()=>run('Camera point paired',async()=>{RU.setup=await post
 $('#ruPairSlotGo').onclick=()=>{const k=+$('#ruPairSlot').value;run(`Paired with slot ${k}'s corner`,async()=>{RU.setup=await post('/api/run/camera/pair',{x:RU.mark[0],y:RU.mark[1],slot:k});RU.mark=null;$('#ruPair').disabled=$('#ruPairSlotGo').disabled=true;$('#ruMark').textContent='Paired. Click the next corner.';RG.crop={};RG.view=null;ruPaintSetup();rgLoad(true)})};
 $('#ruPts').onclick=e=>{const b=e.target.closest('[data-rudel]');if(!b)return;run('Point deleted',async()=>{RU.setup=await post('/api/run/camera/delete',{index:+b.dataset.rudel});RG.crop={};RG.view=null;ruPaintSetup();rgLoad(true)})};
 $('#ruCamClear').onclick=()=>{if(confirm('Delete every camera point?'))run('Camera points cleared',async()=>{RU.setup=await post('/api/run/camera/delete',{all:true});RG.crop={};RG.view=null;ruPaintSetup();rgLoad(true)})};
+$('#ruSlotPts').onclick=e=>{const sv=e.target.closest('[data-spsave]'),hr=e.target.closest('[data-sphere]');
+  if(sv){const k=+sv.dataset.spsave,x=+$(`[data-spx="${k}"]`).value,y=+$(`[data-spy="${k}"]`).value;
+    run(`Slot ${k} point saved`,async()=>{await post('/api/routine3x3/slot-corner',{slot:k,x,y});document.activeElement.blur();RU.setup=await api('/api/run/setup');ruPaintSetup();rgLoad(true)})}
+  if(hr){const k=+hr.dataset.sphere;if(!confirm(`Save the tip's X and Y now as slot ${k}'s array corner?`))return;
+    run(`Slot ${k} point saved`,async()=>{await post('/api/routine3x3/slot-corner',{slot:k,here:true});RU.setup=await api('/api/run/setup');ruPaintSetup();rgLoad(true)})}};
 $('#ruArrSave').onclick=()=>run('Array size saved',async()=>{RU.setup=await post('/api/run/array',{w:+$('#ruW').value,h:+$('#ruH').value});RG.crop={};RG.view=null;ruPaintSetup();rgLoad(true)});
 $('#ruUseMeas').onclick=()=>{const m=RU.setup.array.measured;$('#ruW').value=m[0];$('#ruH').value=m[1];$('#ruArrSave').click()};
 $('#ruSlideSave').onclick=()=>run('Slide height saved',async()=>{await post('/api/zhome/heights',{slide_mm:+$('#ruSlide').value});RU.setup=await api('/api/run/setup');ruPaintSetup()});
