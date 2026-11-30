@@ -540,7 +540,8 @@ async def camera_detect(payload: dict | None = None) -> JSONResponse:
 
 @app.get("/validate")
 def validate_page() -> FileResponse:
-    return FileResponse(STATIC / "validate.html")
+    # never a stale copy: after a git pull + restart the browser shows the new GUI
+    return FileResponse(STATIC / "validate.html", headers={"Cache-Control": "no-cache, must-revalidate"})
 
 
 @app.get("/api/devices")
