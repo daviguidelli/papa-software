@@ -5192,6 +5192,39 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
         # without camera points nothing found can be put into printer mm: say so plainly
         return {**tag, "note": "camera not calibrated yet: pair camera points in Setup, then take the photo again"}
     quad = q_
+    # first: the comb finder on this slot's part of the photo, square to the printer in mm
+    from papa.ops import combfind as combmod
+
+    m_ = 12.0
+    lo, hi = th_mm.min(0) - m_, th_mm.max(0) + m_
+    ppm = 20.0
+    img = _mm_image(sc, lo[0], lo[1], hi[0], hi[1], ppm)
+    comb = None
+    if img is not None:
+        try:
+            comb = combmod.find_comb(img, ppm, (lo[0], lo[1], hi[0], hi[1]), expect_centre_mm=c_mm)
+        except Exception:                                    # noqa: BLE001
+            comb = None
+    if comb is not None:
+        c4 = np.asarray(comb["corners_mm"], float)           # BL, BR, TR, TL in printer mm
+        centre = c4.mean(0)
+        if not any(np.linalg.norm(centre - u) < 2.0 for u in used):
+            rx, ry = _reg_ref()
+            proj = c4 @ np.array([rx, ry], float)
+            bl = c4[int(np.argmax(proj))]                    # the copper's corner on the slot points' side
+            diag0 = th_mm[2] - ot
+            tr = bl + regmod.rot(float(comb["angle_deg"])) @ diag0
+            used.append(centre)
+            lim = _reg_limits()
+            sw, sh = comb["size_mm"]
+            fit_ = 1.0 - min(1.0, max(abs(max(sw, sh) / max(w, h) - 1), abs(min(sw, sh) / min(w, h) - 1))
+                             / max(1e-6, float(lim.get("size_frac") or 0.3)))
+            dist = float(np.linalg.norm(bl - ot))
+            conf = max(0.0, fit_) * max(0.0, 1.0 - dist / max(1e-6, float(lim.get("shift_mm") or 5.0)))
+            to_px = lambda mm_: _mm_to_view([mm_], sc)[0].round(2).tolist()
+            return {**tag, "bl": to_px(bl), "tr": to_px(tr),
+                    "corners4": [to_px(p) for p in c4], "confidence": round(conf, 3),
+                    "method": "comb", "fingers": comb["fingers"]}
     if quad is None:
         th = _mm_to_view(regmod.theoretical_outline(ot, w, h, hub.machine.axes, _reg_ref()), sc)
         if th is None:
@@ -5490,6 +5523,25 @@ def reg_use_shared(payload: dict) -> dict:
     raw["patterns"] = pats
     _patch_calibration({"alignment": raw})
     return reg_info()
+
+
+def _mm_image(sc: dict, x0: float, y0: float, x1: float, y1: float, ppm: float) -> Any:
+    """The photo between printer X x0..x1 and Y y0..y1, resampled square to the
+    printer (X right, Y up) at ppm pixels per mm; pale where off the photo.
+    None without camera calibration."""
+    import cv2
+    import numpy as np
+
+    W_, H_ = int((x1 - x0) * ppm), int((y1 - y0) * ppm)
+    if W_ < 10 or H_ < 10:
+        return None
+    u, v = np.meshgrid(np.arange(W_) + 0.5, np.arange(H_) + 0.5)
+    pts = np.c_[x0 + u.ravel() / ppm, y1 - v.ravel() / ppm]
+    q = _mm_to_view(pts, sc)
+    if q is None:
+        return None
+    mx, my = q[:, 0].reshape(H_, W_).astype(np.float32), q[:, 1].reshape(H_, W_).astype(np.float32)
+    return cv2.remap(_view_image(sc), mx, my, cv2.INTER_LINEAR, borderValue=(235, 235, 235))
 
 
 @app.get("/api/reg/crop")

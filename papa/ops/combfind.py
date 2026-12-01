@@ -1,0 +1,143 @@
+"""Find one interdigitated electrode array (a "comb") in a picture that is
+already square to the printer (X to the right, Y up) at a known scale.
+
+The array is two solid bars with fingers running between them, and a narrow
+gap where the fingers pause for a bridge. Seen from above that is: many
+evenly spaced dark lines, all the same direction, with a thin pale column part
+way along them. A general "group of lines" detector stops at that pale column
+and reports half an array; this one measures the whole thing:
+
+1. copper is dark and not blue (the blue mounts are dark too);
+2. the picture is turned through a few degrees until the fingers' rows are
+   sharpest: that is the array's turn;
+3. the array's extent is the band of rows and columns that hold copper, with
+   gaps narrower than a few mm (between fingers, at the bridge) bridged over,
+   taking the band nearest where the array is expected.
+
+All sizes come out in mm because the picture's scale is known.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+
+
+def copper_dark(rgb: np.ndarray) -> np.ndarray:
+    """0..255: how dark and not-blue each pixel is (copper lines on pale glass)."""
+    f = rgb.astype(np.float32)
+    r, g, b = f[..., 0], f[..., 1], f[..., 2]
+    gray = 0.299 * r + 0.587 * g + 0.114 * b
+    d = 255.0 - gray
+    d[b > r + 15.0] = 0.0                      # blue mounts / tape are dark too, but are not copper
+    d[(r - g) < 4.0] = 0.0                     # nor is grey metal (the clip): copper is warm, red above green
+    return np.clip(d, 0, 255).astype(np.uint8)
+
+
+def _runs(on: np.ndarray, bridge: int) -> list[tuple[int, int]]:
+    """Runs of True in a 1-D mask, with gaps of at most `bridge` cells joined."""
+    idx = np.flatnonzero(on)
+    if not len(idx):
+        return []
+    out, s, e = [], idx[0], idx[0]
+    for i in idx[1:]:
+        if i - e - 1 <= bridge:
+            e = i
+        else:
+            out.append((int(s), int(e)))
+            s = e = i
+    out.append((int(s), int(e)))
+    return out
+
+
+def _pick(runs: list[tuple[int, int]], centre: float, min_len: int) -> tuple[int, int] | None:
+    """The run that holds the expected centre, else the longest near it."""
+    runs = [r for r in runs if r[1] - r[0] + 1 >= min_len]
+    if not runs:
+        return None
+    inside = [r for r in runs if r[0] <= centre <= r[1]]
+    if inside:
+        return max(inside, key=lambda r: r[1] - r[0])
+    return min(runs, key=lambda r: min(abs(r[0] - centre), abs(r[1] - centre)) - 0.25 * (r[1] - r[0]))
+
+
+def find_comb(rgb: np.ndarray, ppm: float, bounds_mm: tuple[float, float, float, float],
+              expect_centre_mm: Any | None = None, max_tilt_deg: float = 4.0,
+              gap_mm: float = 2.5, min_size_mm: float = 4.0) -> dict[str, Any] | None:
+    """The array in `rgb` (square to the printer, X right, Y up, ppm pixels
+    per mm, covering bounds_mm = (x0, y0, x1, y1)).
+
+    Returns {"corners_mm": [BL, BR, TR, TL], "angle_deg", "size_mm": [w, h],
+    "fingers", "score"} or None. angle is + from +X toward +Y."""
+    import cv2
+
+    x0, y0, x1, y1 = (float(v) for v in bounds_mm)
+    H, W = rgb.shape[:2]
+    dark = copper_dark(rgb)
+    thr, _ = cv2.threshold(dark, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    thr = max(float(thr), 120.0)               # copper lines are dark (grey below ~135); pale tan glass is not
+    mask = (dark > thr).astype(np.uint8)
+    if mask.mean() < 0.01:
+        return None
+    if expect_centre_mm is not None:
+        cu = (float(expect_centre_mm[0]) - x0) * ppm
+        cv_ = (y1 - float(expect_centre_mm[1])) * ppm
+    else:
+        cu, cv_ = W / 2.0, H / 2.0
+    centre = (W / 2.0, H / 2.0)
+
+    # 1. the turn: the angle at which the rows of the copper are sharpest (fingers lie along X)
+    best_a, best_s = 0.0, -1.0
+    for a in np.arange(-max_tilt_deg, max_tilt_deg + 1e-9, 0.25):
+        M = cv2.getRotationMatrix2D(centre, float(a), 1.0)
+        r = cv2.warpAffine(mask, M, (W, H), flags=cv2.INTER_NEAREST, borderValue=0)
+        prof = r.mean(1)
+        s = float(np.std(np.diff(prof)))       # sharp finger edges: big row-to-row changes
+        if s > best_s:
+            best_a, best_s = float(a), s
+    M = cv2.getRotationMatrix2D(centre, best_a, 1.0)
+    rot = cv2.warpAffine(mask, M, (W, H), flags=cv2.INTER_NEAREST, borderValue=0)
+    pc = M @ np.array([cu, cv_, 1.0])          # the expected centre in the turned picture
+
+    # 2. the extent: rows and columns holding copper, gaps under gap_mm bridged
+    bridge = max(1, int(round(gap_mm * ppm)))
+    min_len = max(2, int(round(min_size_mm * ppm)))
+    cols = (0, W - 1)
+    rows = (0, H - 1)
+    for _ in range(3):
+        fr = rot[:, cols[0]:cols[1] + 1].mean(1)
+        rr = _pick(_runs(fr > max(0.12, 0.25 * float(fr.max())), bridge), pc[1], min_len)
+        if rr is None:
+            return None
+        fc = rot[rr[0]:rr[1] + 1, :].mean(0)
+        cc = _pick(_runs(fc > max(0.10, 0.20 * float(fc.max())), bridge), pc[0], min_len)
+        if cc is None:
+            return None
+        if (rr, cc) == (rows, cols):
+            break
+        rows, cols = rr, cc
+    (r0, r1), (c0, c1) = rows, cols
+    # the two bars at the ends of the fingers run a little past the outer fingers: include them
+    k = max(2, int(round(0.6 * ppm)))
+    for a_, b_ in ((c0, c0 + k), (c1 + 1 - k, c1 + 1)):
+        edge = rot[:, a_:b_].mean(1) > 0.5
+        for s_, e_ in _runs(edge, max(1, int(round(0.3 * ppm)))):
+            if s_ <= r1 and e_ >= r0 and (e_ - s_) <= 1.5 * (r1 - r0 + 1):
+                r0, r1 = min(r0, s_), max(r1, e_)
+
+    # fingers: separate dark rows inside the band (a real array has several)
+    band = rot[r0:r1 + 1, c0:c1 + 1].mean(1)
+    on = band > 0.5 * float(band.max())
+    fingers = int(np.sum(on[1:] & ~on[:-1]) + (1 if on[0] else 0))
+    if fingers < 3:
+        return None
+
+    # 3. back to mm: corners of the band in the turned picture, unturned
+    Mi = cv2.invertAffineTransform(M)
+    box = np.array([[c0, r1 + 1], [c1 + 1, r1 + 1], [c1 + 1, r0], [c0, r0]], float)   # BL, BR, TR, TL (image y down)
+    px = (Mi @ np.c_[box, np.ones(4)].T).T
+    mm = np.c_[x0 + px[:, 0] / ppm, y1 - px[:, 1] / ppm]
+    return {"corners_mm": mm.round(4).tolist(),
+            "angle_deg": round(-best_a, 4),     # image y runs down, so a turn on the picture is the mirror one in mm
+            "size_mm": [round((c1 + 1 - c0) / ppm, 3), round((r1 + 1 - r0) / ppm, 3)],
+            "fingers": fingers, "score": round(best_s, 5)}
