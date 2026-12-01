@@ -425,6 +425,18 @@
               </div>
               <button class="sm danger" id="rgBDel" style="margin-top:6px" hidden>Delete selected bridge</button>
               <button class="sm" id="rgB11" style="margin-top:6px">Make every bridge 1 × 1 mm</button>
+              <div style="margin-top:10px">
+                <span style="font-size:13px">Move all bridges together</span>
+                <div class="row" style="gap:10px;align-items:center;margin-top:6px;flex-wrap:wrap">
+                  <div style="display:grid;grid-template-columns:repeat(3,34px);grid-template-rows:repeat(3,30px);gap:3px">
+                    <span></span><button class="sm" data-bmove="0,1" title="up on the diagram (+Y)">↑</button><span></span>
+                    <button class="sm" data-bmove="-1,0" title="left on the diagram (−X)">←</button><span></span><button class="sm" data-bmove="1,0" title="right on the diagram (+X)">→</button>
+                    <span></span><button class="sm" data-bmove="0,-1" title="down on the diagram (−Y)">↓</button><span></span>
+                  </div>
+                  <label>step <select id="rgBStep"><option>0.05</option><option selected>0.1</option><option>0.25</option><option>0.5</option><option>1</option></select> mm</label>
+                </div>
+                <p class="muted" style="font-size:12px;margin:4px 0 0">Moves them on every slot (Undo steps back). Arrows are the diagram's directions.</p>
+              </div>
               <p class="muted mono" id="rgBList" style="font-size:12px;margin:6px 0 0"></p>
             </div>
             <details style="margin-top:12px"><summary class="muted" style="font-size:12.5px;cursor:pointer">Settings</summary>
@@ -2437,6 +2449,10 @@ async function rgBridges(list){const sh=(rgSlot(RG.sel)||{}).bridge_shift_mm;
 $('#rgBEdit').onchange=()=>{RG.bsel=null;rgPaint()};
 for(const [q,key] of [['#rgBL','l'],['#rgBW','w']])$(q).addEventListener('change',()=>{const v=+$(q).value;if(!(v>0))return;RG.nb={l:+$('#rgBL').value,w:+$('#rgBW').value};
   const s=rgSlot(RG.sel);if(!s||!RG.bsel)return;const br=s.bridges.map(b=>b.id===RG.bsel?{...b,[key]:v}:b);rgBridges(br)});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-bmove]');if(!b)return;const s=rgSlot(RG.sel);if(!s||!(s.bridges||[]).length)return;
+  const fr=s.frame&&s.frame.original;if(!fr)return;const st=+$('#rgBStep').value||0.1,[dx,dy]=b.dataset.bmove.split(',').map(Number);
+  const d=[dx*st,dy*st],lx=d[0]*fr.ux[0]+d[1]*fr.ux[1],ly=d[0]*fr.uy[0]+d[1]*fr.uy[1];       // printer mm -> the pattern's own mm
+  rgBridges(s.bridges.map(q=>({...q,cx:+(q.cx+lx).toFixed(3),cy:+(q.cy+ly).toFixed(3)})))});
 $('#rgB11').onclick=()=>{const s=rgSlot(RG.sel);if(!s||!(s.bridges||[]).length)return;
   if(confirm(`Set all ${s.bridges.length} bridges to 1 × 1 mm (centres stay where they are)? Undo brings the old sizes back.`))rgBridges(s.bridges.map(b=>({...b,l:1,w:1})))};
 $('#rgBDel').onclick=()=>{const s=rgSlot(RG.sel);if(!s||!RG.bsel)return;const br=s.bridges.filter(b=>b.id!==RG.bsel);RG.bsel=null;rgBridges(br)};
