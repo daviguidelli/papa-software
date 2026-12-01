@@ -2590,10 +2590,22 @@ async def align_scan(payload: dict | None = None) -> dict:
     rgb = await _grab_rgb()
     t_photo = time.monotonic() - t0
 
-    def work() -> dict:
-        return _scan_photo(rgb, (payload or {}).get("save", True), t_photo)
+    def work(img: Any) -> dict:
+        return _scan_photo(img, (payload or {}).get("save", True), t_photo)
 
-    hub.align_scan = await asyncio.to_thread(work)
+    sc = await asyncio.to_thread(work, rgb)
+    if not sc.get("views"):
+        # nothing found: the first photo after the camera has been idle is often too
+        # dark or off-colour. Take one more and keep it if it finds anything.
+        await asyncio.sleep(1.0)
+        try:
+            rgb2 = await _grab_rgb()
+            sc2 = await asyncio.to_thread(work, rgb2)
+            if sc2.get("views"):
+                sc = sc2
+        except HTTPException:
+            pass
+    hub.align_scan = sc
     return _align_info()
 
 

@@ -38,6 +38,13 @@ class PiCamera:
         live size. None or the live size is the same as frame()."""
         if size is None or tuple(size) == tuple(self._cam.camera_configuration()["main"]["size"]):
             return self.frame()
+        # let exposure and white balance settle first: a camera that has been idle
+        # (or just started) gives a dark, off-colour first still in which nothing is found
+        for _ in range(int(getattr(self, "warmup_frames", 6))):
+            try:
+                self._cam.capture_array("main")
+            except Exception:                              # noqa: BLE001
+                break
         cfg = self._cam.create_still_configuration(main={"size": tuple(size), "format": "RGB888"})
         arr = self._cam.switch_mode_and_capture_array(cfg, "main")
         return np.ascontiguousarray(arr[:, :, ::-1])
