@@ -56,23 +56,37 @@ def array_extent(w: float, h: float, axes: dict[str, str]) -> np.ndarray:
     return np.array([abs(w * ax + h * bx), abs(w * ay + h * by)])
 
 
-def theoretical_outline(origin: Any, w: float, h: float, axes: dict[str, str]) -> np.ndarray:
-    """Corners of the unturned array in machine mm: origin (lowest X, lowest Y),
-    then +X, then the opposite corner, then +Y: [BL, BR, TR, TL]."""
-    o = np.asarray(origin, float)
+REF_DEFAULT = (-1, -1)      # which corner the origin is: (-1, -1) lowest X and Y, (1, 1) highest X and Y, ...
+
+
+def signed_extent(w: float, h: float, axes: dict[str, str], ref: tuple = REF_DEFAULT) -> np.ndarray:
+    """From the reference corner to the opposite one, unturned, in machine mm:
+    the array runs toward +X from a low-X corner and toward -X from a high-X one."""
     ex, ey = array_extent(w, h, axes)
+    return np.array([-(ref[0] or -1) * ex, -(ref[1] or -1) * ey])
+
+
+def theoretical_outline(origin: Any, w: float, h: float, axes: dict[str, str],
+                        ref: tuple = REF_DEFAULT) -> np.ndarray:
+    """Corners of the unturned array in machine mm: the reference corner
+    (origin), then along X, then the opposite corner, then along Y."""
+    o = np.asarray(origin, float)
+    ex, ey = signed_extent(w, h, axes, ref)
     return np.array([o, o + [ex, 0], o + [ex, ey], o + [0, ey]])
 
 
-def pattern_start(origin: Any, w: float, h: float, axes: dict[str, str]) -> np.ndarray:
+def pattern_start(origin: Any, w: float, h: float, axes: dict[str, str],
+                  ref: tuple = REF_DEFAULT) -> np.ndarray:
     """Where the scrub pattern's own (0, 0) is when the array's reference origin
     is at `origin`, unturned: the outline corner the pattern's local +x and
     local +y run away from."""
     (ax, ay), (bx, by) = axis_matrix(axes)
     o = np.asarray(origin, float)
     ex, ey = array_extent(w, h, axes)
+    sx, sy = signed_extent(w, h, axes, ref)
+    lo = np.array([o[0] + min(0.0, sx), o[1] + min(0.0, sy)])     # the rectangle's low X, low Y corner
     dx, dy = w * ax + h * bx, w * ay + h * by          # pattern's (w, h) corner relative to its (0, 0)
-    return np.array([o[0] if dx >= 0 else o[0] + ex, o[1] if dy >= 0 else o[1] + ey])
+    return np.array([lo[0] if dx >= 0 else lo[0] + ex, lo[1] if dy >= 0 else lo[1] + ey])
 
 
 def transform(points: Any, ot: Any, oa: Any, theta_deg: float) -> np.ndarray:
@@ -91,7 +105,7 @@ def norm_deg(a: float) -> float:
 
 
 def measure(ot: Any, w: float, h: float, axes: dict[str, str], bl: Any, tr: Any,
-            corners4: Any | None = None) -> dict[str, Any]:
+            corners4: Any | None = None, ref: tuple = REF_DEFAULT) -> dict[str, Any]:
     """Translation, turn and size of the actual array.
 
     dx, dy: actual origin minus theoretical origin (machine mm, machine signs).
@@ -102,7 +116,7 @@ def measure(ot: Any, w: float, h: float, axes: dict[str, str], bl: Any, tr: Any,
     With all four corners known, the edges' mean direction is reported as a
     check on theta (edge_theta)."""
     ot, bl, tr = (np.asarray(v, float) for v in (ot, bl, tr))
-    d0 = array_extent(w, h, axes)                        # BL -> TR, unturned
+    d0 = signed_extent(w, h, axes, ref)                  # reference -> opposite corner, unturned
     d = tr - bl
     theta = norm_deg(math.degrees(math.atan2(d[1], d[0]) - math.atan2(d0[1], d0[0])))
     out = {"dx": float(bl[0] - ot[0]), "dy": float(bl[1] - ot[1]), "theta_deg": theta,
@@ -139,7 +153,7 @@ def check(m: dict[str, Any], limits: dict[str, float]) -> list[str]:
 
 
 def corrected_settings(settings: dict[str, Any], ot: Any, oa: Any, theta_deg: float,
-                       axes: dict[str, str], z: float | None = None) -> dict[str, Any]:
+                       axes: dict[str, str], z: float | None = None, ref: tuple = REF_DEFAULT) -> dict[str, Any]:
     """A copy of the scrub settings placed on the actual array: start and
     rotation only (built from the ORIGINAL pattern each time, never from a
     corrected one). With theta 0 and Oa = Ot it is the theoretical placement."""
@@ -147,7 +161,7 @@ def corrected_settings(settings: dict[str, Any], ot: Any, oa: Any, theta_deg: fl
 
     st = scrubmod.merged(settings)
     w, h = float(st["area"]["w"]), float(st["area"]["h"])
-    s_t = pattern_start(ot, w, h, axes)
+    s_t = pattern_start(ot, w, h, axes, ref)
     s_a = transform(s_t, ot, oa, theta_deg)
     out = dict(settings)
     start = dict(st.get("start") or {})

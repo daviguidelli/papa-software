@@ -317,7 +317,7 @@
           <b style="font-size:14px">Camera points</b> <span class="muted" id="ruCamSum" style="font-size:12.5px"></span>
           <ol class="note" style="margin:6px 0 8px 18px;padding:0;line-height:1.6">
             <li>Click a point on the photo. Scroll to zoom, drag to move the photo.</li>
-            <li><b>Saved slot corner:</b> if you clicked an array's lowest-X, lowest-Y corner, pick that slot and press <b>Pair with slot corner</b> (no jogging). Only use a slot whose substrate hasn't moved since its corner was saved.</li>
+            <li><b>Saved slot corner:</b> if you clicked the copper corner your slot points are (Slot points, below), pick that slot and press <b>Pair with slot corner</b> (no jogging). Only use a slot whose substrate hasn't moved since its corner was saved.</li>
             <li><b>Any other mark:</b> jog the tip exactly over it and press <b>Pair with the tip position</b>.</li>
             <li>Do at least 3, spread across the plate (more is better).</li>
           </ol>
@@ -353,7 +353,8 @@
           </div>
         </div>
         <div>
-          <b style="font-size:14px">Slot points</b> <span class="muted" style="font-size:12.5px">each array's lowest-X, lowest-Y corner on the printer: the red origin in step 3</span>
+          <b style="font-size:14px">Slot points</b> <span class="muted" style="font-size:12.5px">one corner of each copper array on the printer: the red origin in step 3</span>
+          <div class="row" style="gap:8px;margin-top:6px;align-items:center;flex-wrap:wrap"><span style="font-size:13px">The points are the copper's</span><select id="ruRef"></select><span class="muted" style="font-size:12px">The array runs from this corner toward the opposite one.</span></div>
           <div id="ruSlotPts" style="display:grid;grid-template-columns:repeat(3,minmax(0,220px));gap:8px;margin-top:8px"></div>
           <p class="muted" id="ruSlots" style="font-size:12.5px;margin:6px 0 0"></p>
         </div>
@@ -507,7 +508,7 @@
       <h2>Routine 2 on the <em>3 × 3 mount</em></h2>
       <p class="note" style="margin-top:0">Routine 2's first slide (saved as <b>Slide 1 · top-left</b> in Where everything is) is grid <b>slot <span id="g3Anchor">2</span></b>; every other slot's corner is that corner moved by the mount spacing. Only slots the last substrate scan found filled run, slot 1 to 9; empty slots are skipped. Each slot: check Z, scrub (the Scrub tab pattern at the slide height), dispose, grip the next swab (swab n = pickup + n × next-swab step); park at the end.</p>
       <p class="mono" id="g3Spacing" style="font-size:12.5px"></p>
-      <p class="note" style="margin:4px 0 0">Each slot's point is its array's <b>lowest-X, lowest-Y corner</b> (the array runs toward +X and +Y from it). Tick <b>trace each pattern outline</b> and Go here to see the area high above the slot.</p><select id="g3Ref" hidden><option value="low-x low-y">lowest X and lowest Y</option></select>
+      <p class="note" style="margin:4px 0 0">Each slot's point is one corner of its copper array: which one is set in the Run tab (Setup → Slot points). Tick <b>trace each pattern outline</b> and Go here to see the area high above the slot.</p><select id="g3Ref" hidden><option value="high-x high-y">highest X and highest Y</option><option value="low-x low-y">lowest X and lowest Y</option><option value="high-x low-y">highest X and lowest Y</option><option value="low-x high-y">lowest X and highest Y</option></select>
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
         <span class="muted" style="font-size:12.5px" id="g3Dirs"></span>
         <button class="sm" id="g3FlipC">Flip columns (X)</button>
@@ -2128,7 +2129,7 @@ async function g3Load(force){if(!force&&Date.now()-g3T<3000)return;g3T=Date.now(
   try{g3Info=await api('/api/routine3x3')}catch(e){g3Info=null}g3Paint()}
 function g3Paint(){const a=g3Info;if(!a)return;
   $('#g3Anchor').textContent=a.anchor_slot;
-  if(document.activeElement!==$('#g3Ref'))$('#g3Ref').value=a.corner_ref||'low-x low-y';
+  if(document.activeElement!==$('#g3Ref'))$('#g3Ref').value=a.corner_ref||'high-x high-y';
   const ng=a.nudge||[0,0];
   $('#g3NudgeMsg').textContent=(ng[0]||ng[1])?`every slot moved X ${ng[0]>=0?'+':''}${fmt(ng[0],2)}, Y ${ng[1]>=0?'+':''}${fmt(ng[1],2)} mm`:'none';
   const shf=a.shift||[0,0];
@@ -2477,6 +2478,11 @@ function ruPaintSetup(){const s=RU.setup;if(!s)return;const c=s.camera;
   {const sel=$('#ruPairSlot'),prev=sel.value,sl=((RG.info&&RG.info.slots)||[]).filter(x=>x.theoretical);
    sel.innerHTML=sl.map(x=>`<option value="${x.slot}">slot ${x.slot} corner (X ${fmt(x.theoretical.origin[0],2)}, Y ${fmt(x.theoretical.origin[1],2)})</option>`).join('');
    if([...sel.options].some(o=>o.value===prev))sel.value=prev}
+  {const c=s.camera,pr=c.photo_right,pd=c.photo_down,sel=$('#ruRef'),cur=s.ref||'high-x high-y';
+   const ph=(xs,ys)=>{if(!pr)return'';const h=(pr==='+X'?xs>0:pr==='-X'?xs<0:null),v=(pd==='+Y'?ys>0:pd==='-Y'?ys<0:null);
+     return h===null||v===null?'':` (${v?'bottom':'top'}-${h?'right':'left'} in the camera photo)`};
+   const opts=[['high-x high-y',1,1],['low-x low-y',-1,-1],['high-x low-y',1,-1],['low-x high-y',-1,1]];
+   if(document.activeElement!==sel){sel.innerHTML=opts.map(([v,xs,ys])=>`<option value="${v}">${xs>0?'highest':'lowest'} X, ${ys>0?'highest':'lowest'} Y corner${ph(xs,ys)}</option>`).join('');sel.value=cur}}
   $('#ruSlots').textContent=`${s.slots.own} of ${s.slots.of} typed or saved by hand (used exactly); the rest are filled in from them. "Tip here" saves where the tip is now.`;
   if(!$('#ruSlotPts').contains(document.activeElement))$('#ruSlotPts').innerHTML=(s.slots.points||[]).map(p=>`<div style="border:1px solid var(--line);padding:6px 8px;border-radius:4px">
     <div class="row" style="justify-content:space-between"><b>Slot ${p.slot}</b><span class="muted" style="font-size:11px">${p.own?'saved':'filled in'}</span></div>
@@ -2520,6 +2526,7 @@ $('#ruPair').onclick=()=>run('Camera point paired',async()=>{RU.setup=await post
 $('#ruPairSlotGo').onclick=()=>{const k=+$('#ruPairSlot').value;run(`Paired with slot ${k}'s corner`,async()=>{RU.setup=await post('/api/run/camera/pair',{x:RU.mark[0],y:RU.mark[1],slot:k});RU.mark=null;$('#ruPair').disabled=$('#ruPairSlotGo').disabled=true;$('#ruMark').textContent='Paired. Click the next corner.';RG.crop={};RG.view=null;ruPaintSetup();rgLoad(true)})};
 $('#ruPts').onclick=e=>{const b=e.target.closest('[data-rudel]');if(!b)return;run('Point deleted',async()=>{RU.setup=await post('/api/run/camera/delete',{index:+b.dataset.rudel});RG.crop={};RG.view=null;ruPaintSetup();rgLoad(true)})};
 $('#ruCamClear').onclick=()=>{if(confirm('Delete every camera point?'))run('Camera points cleared',async()=>{RU.setup=await post('/api/run/camera/delete',{all:true});RG.crop={};RG.view=null;ruPaintSetup();rgLoad(true)})};
+$('#ruRef').onchange=e=>run('Corner saved',async()=>{await post('/api/routine3x3/corner-ref',{corner:e.target.value});RU.setup=await api('/api/run/setup');ruPaintSetup();RG.view=null;rgLoad(true)});
 $('#ruSlotPts').onclick=e=>{const sv=e.target.closest('[data-spsave]'),hr=e.target.closest('[data-sphere]');
   if(sv){const k=+sv.dataset.spsave,x=+$(`[data-spx="${k}"]`).value,y=+$(`[data-spy="${k}"]`).value;
     run(`Slot ${k} point saved`,async()=>{await post('/api/routine3x3/slot-corner',{slot:k,x,y});document.activeElement.blur();RU.setup=await api('/api/run/setup');ruPaintSetup();rgLoad(true)})}

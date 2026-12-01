@@ -4203,17 +4203,24 @@ def _grid_spacing() -> tuple[list[float], list[float], str]:
     return [float(v) for v in col], [float(v) for v in row], src
 
 
+CORNER_DEFAULT = "high-x high-y"   # the slot points are the copper corner that is bottom-left in the camera photo
 CORNER_REFS = {          # which corner of the array a slot's point is, in printer terms: (X side, Y side)
     "low-x low-y": (-1, -1), "high-x low-y": (1, -1), "low-x high-y": (-1, 1), "high-x high-y": (1, 1),
     "pattern-start": (0, 0),
 }
 
 
+def _reg_ref() -> tuple:
+    """The slot points' corner of the copper as (X side, Y side), for papa.ops.registration."""
+    sx, sy = CORNER_REFS[_corner_ref()]
+    return (sx or -1, sy or -1)
+
+
 def _corner_ref() -> str:
     """Which corner of the electrode array each slot's point is (see
     CORNER_REFS); "pattern-start" means the point is the pattern's own (0, 0)."""
-    v = _master().get("corner_ref") or "low-x low-y"
-    return v if v in CORNER_REFS else "low-x low-y"
+    v = _master().get("corner_ref") or CORNER_DEFAULT
+    return v if v in CORNER_REFS else CORNER_DEFAULT
 
 
 def _pattern_top_left(x: float, y: float, h: float, w: float | None = None) -> tuple[float, float]:
@@ -4351,9 +4358,9 @@ def _slot_scrub(k: int, force: bool = False) -> dict:
                                      "'require confirmed alignment').")
         mm_ = r["measure"]
         s = regmod.corrected_settings(_slot_settings(k), ot, mm_["origin_actual"], mm_["theta_deg"],
-                                      hub.machine.axes, float(z))
+                                      hub.machine.axes, float(z), _reg_ref())
     else:
-        s = regmod.corrected_settings(_slot_settings(k), ot, ot, 0.0, hub.machine.axes, float(z))
+        s = regmod.corrected_settings(_slot_settings(k), ot, ot, 0.0, hub.machine.axes, float(z), _reg_ref())
     s["start"] = {**s["start"], "ref": hub.guard.ref}
     return s
 
@@ -5053,12 +5060,12 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
         out["status"] = "no origin"
         return out
     ot = np.asarray(cell["corner"], float)
-    th_out = regmod.theoretical_outline(ot, w, h, axes)
+    th_out = regmod.theoretical_outline(ot, w, h, axes, _reg_ref())
     v = _mm_to_view(th_out, sc) if sc is not None else None
     out["theoretical"] = {"origin": ot.round(4).tolist(), "outline": th_out.round(4).tolist(),
                           "origin_px": None if v is None else v[0].round(2).tolist(),
                           "outline_px": None if v is None else v.round(2).tolist()}
-    S0 = regmod.pattern_start(ot, w, h, axes)
+    S0 = regmod.pattern_start(ot, w, h, axes, _reg_ref())
     fo = {"start": S0.round(4).tolist(),
           "ux": (np.asarray(to_machine(axes, S0[0], S0[1], 1.0, 0.0)) - S0).round(6).tolist(),
           "uy": (np.asarray(to_machine(axes, S0[0], S0[1], 0.0, 1.0)) - S0).round(6).tolist()}
@@ -5076,7 +5083,7 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
     if preview:
         try:
             out["paths_mm"] = {"original": regmod.path_points(
-                regmod.corrected_settings(_slot_settings(k), ot, ot, 0.0, axes), axes), "corrected": None}
+                regmod.corrected_settings(_slot_settings(k), ot, ot, 0.0, axes, ref=_reg_ref()), axes), "corrected": None}
         except scrubmod.ScrubError:
             out["paths_mm"] = None
     eff = {}
@@ -5115,7 +5122,7 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
     c4 = None
     if auto and auto.get("corners4") and eff["bl"][1] == "auto" and eff["tr"][1] == "auto":
         c4 = _view_to_mm(auto["corners4"], sc)
-    meas = regmod.measure(ot, w, h, axes, mm[0], mm[1], c4)
+    meas = regmod.measure(ot, w, h, axes, mm[0], mm[1], c4, _reg_ref())
     probs = regmod.check(meas, _reg_limits())
     sm, lim_ = out.get("seen_mm"), _reg_limits()
     if sm and lim_.get("size_frac") is not None:
@@ -5123,7 +5130,7 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
         if max(abs(big), abs(small)) > float(lim_["size_frac"]):
             probs.append(f"the camera sees the copper as {sm[0]:.1f} x {sm[1]:.1f} mm but the pattern is "
                          f"{w:.1f} x {h:.1f} mm: check Array size, or the camera found only part of it")
-    st = regmod.corrected_settings(_slot_settings(k), ot, mm[0], meas["theta_deg"], axes)
+    st = regmod.corrected_settings(_slot_settings(k), ot, mm[0], meas["theta_deg"], axes, ref=_reg_ref())
     if (st.get("start") or {}).get("z") is None:
         st["start"] = {**(st.get("start") or {}), "z": float(hub.machine.limits["z"][1])}
     probs += regmod.footprint_problems(st, hub.machine)
@@ -5152,7 +5159,7 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
                 return []
             return [{"kind": g["kind"], "a": vv[2 * i].round(2).tolist(), "b": vv[2 * i + 1].round(2).tolist()}
                     for i, g in enumerate(paths)]
-        base = regmod.corrected_settings(_slot_settings(k), ot, ot, 0.0, axes)
+        base = regmod.corrected_settings(_slot_settings(k), ot, ot, 0.0, axes, ref=_reg_ref())
         po, pc = regmod.path_points(base, axes), regmod.path_points(st, axes)
         out["preview"] = {"original": px(po), "corrected": px(pc)}
         out["paths_mm"] = {"original": po, "corrected": pc}
@@ -5177,7 +5184,7 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
     ot = np.asarray(cell["corner"], float)
     w, h = _reg_area(k)
     quad = None
-    th_mm = regmod.theoretical_outline(ot, w, h, hub.machine.axes)
+    th_mm = regmod.theoretical_outline(ot, w, h, hub.machine.axes, _reg_ref())
     c_mm = th_mm.mean(0)
     hx, hy = 0.52 * abs(GRID_COL_MM[0]), 0.52 * abs(GRID_ROW_MM[1])    # this slot's own mount, a bit wider
     q_ = _mm_to_view(np.array([c_mm + [-hx, hy], c_mm + [hx, hy], c_mm + [hx, -hy], c_mm + [-hx, -hy]]), sc)
@@ -5186,7 +5193,7 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
         return {**tag, "note": "camera not calibrated yet: pair camera points in Setup, then take the photo again"}
     quad = q_
     if quad is None:
-        th = _mm_to_view(regmod.theoretical_outline(ot, w, h, hub.machine.axes), sc)
+        th = _mm_to_view(regmod.theoretical_outline(ot, w, h, hub.machine.axes, _reg_ref()), sc)
         if th is None:
             return {**tag, "note": "camera not calibrated"}
         c0 = th.mean(0)
@@ -5218,8 +5225,9 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
         cm = _view_to_mm(cv_, sc)
         if cm is None:
             return {**tag, "note": "camera not calibrated"}
-        s = cm.sum(1)
-        bl, tr = cm[int(np.argmin(s))], cm[int(np.argmax(s))]           # lowest X+Y and highest X+Y corners
+        rx, ry = _reg_ref()
+        s = cm @ np.array([rx, ry], float)
+        bl, tr = cm[int(np.argmax(s))], cm[int(np.argmin(s))]           # the slot points' corner and its opposite
         size = float(np.linalg.norm(tr - bl) / d0)
         dist = float(np.linalg.norm(bl - ot))
         centre = cm.mean(0)
@@ -5239,9 +5247,10 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
     # compared with the pattern's turns into a false angle whenever the found
     # copper is not exactly the pattern's size. The opposite corner is then put
     # where the pattern's own corner falls at that turn.
-    edge = regmod.measure(ot, w, h, hub.machine.axes, c4[0], c4[2], c4).get("edge_theta_deg", 0.0)
-    diag0 = regmod.theoretical_outline(ot, w, h, hub.machine.axes)[2] - ot
-    bl = c4[0]
+    edge = regmod.measure(ot, w, h, hub.machine.axes, c4[0], c4[2], c4, _reg_ref()).get("edge_theta_deg", 0.0)
+    diag0 = regmod.theoretical_outline(ot, w, h, hub.machine.axes, _reg_ref())[2] - ot
+    rx, ry = _reg_ref()
+    bl = c4[int(np.argmax(c4 @ np.array([rx, ry], float)))]          # the copper's corner on the slot points' side
     tr = bl + regmod.rot(edge) @ diag0
     conf = max(0.0, 1.0 - abs(size - 1) / max(1e-6, float(lim.get("size_frac") or 0.3)))
     conf *= max(0.0, 1.0 - dist / max(1e-6, float(lim.get("shift_mm") or 5.0)))
@@ -5432,7 +5441,7 @@ def reg_adjust(payload: dict) -> dict:
         _reg_snapshot(f"adjust slot {k}")
     ot = np.asarray(cell["corner"], float)
     w, h = _reg_area(k)
-    diag = regmod.theoretical_outline(ot, w, h, hub.machine.axes)[2] - ot
+    diag = regmod.theoretical_outline(ot, w, h, hub.machine.axes, _reg_ref())[2] - ot
     bl = ot + [dx, dy]
     tr = bl + regmod.rot(th) @ diag
     _reg_save("slot_clicks", k, {"bl_mm": bl.round(4).tolist(), "tr_mm": tr.round(4).tolist(),
@@ -5495,7 +5504,7 @@ def reg_crop(slot: int, margin: float = 6.0, width: int = 900) -> dict:
     if cell is None or cell["corner"] is None:
         raise HTTPException(400, f"Slot {slot} has no theoretical origin.")
     w, h = _reg_area(slot)
-    th = regmod.theoretical_outline(np.asarray(cell["corner"], float), w, h, hub.machine.axes)
+    th = regmod.theoretical_outline(np.asarray(cell["corner"], float), w, h, hub.machine.axes, _reg_ref())
     (x0, y0), (x1, y1) = th.min(0) - margin, th.max(0) + margin
     ppm = max(4.0, min(80.0, width / (x1 - x0)))
     W, H = int((x1 - x0) * ppm), int((y1 - y0) * ppm)
@@ -5565,7 +5574,8 @@ def _run_setup() -> dict:
             "slots": {"set": sum(1 for c in plan["cells"] if c["corner"] is not None), "of": len(plan["cells"]),
                       "own": sum(1 for c in plan["cells"] if c["own"]),
                       "points": [{"slot": c["slot"], "xy": c["corner"], "own": c["own"]} for c in plan["cells"]]},
-            "slide": {"mm": zs.get("slide_mm"), "abs": zhomemod.absolute(zs, "slide_mm")}}
+            "slide": {"mm": zs.get("slide_mm"), "abs": zhomemod.absolute(zs, "slide_mm")},
+            "ref": _corner_ref()}
 
 
 @app.get("/api/run/setup")

@@ -19,6 +19,7 @@ def reg(aligned):
     for key in ("slot_corners", "slot_clicks", "slot_auto", "slot_confirm", "cam_fit", "reg_limits", "reg_require",
                 "corner_ref"):
         m.pop(key, None)
+    m["corner_ref"] = "low-x low-y"            # these tests place arrays from their lowest-X, lowest-Y corner
     srv._save_master(m)
     a.post("/api/scrub/sketch", json={"substrate": {"w": W, "h": H},
                                       "bridges": [{"id": "B1", "cx": 3, "cy": 2, "l": 2, "w": 1}]})
@@ -280,3 +281,25 @@ def test_tip_on_the_photo_and_move_above_a_clicked_point(reg):
     assert [p.x, p.y] == pytest.approx(list(NORMS[7]), abs=0.05) and p.z >= 39.0
     t = reg.get("/api/run/tip").json()
     assert t["px"] == pytest.approx([x, y], abs=1.0)
+
+
+
+def test_slot_points_on_the_highest_x_highest_y_corner(reg):
+    """Points saved on the copper corner that is bottom-left in a 180-degree camera
+    photo: the array runs toward -X and -Y from them."""
+    assert reg.post("/api/routine3x3/corner-ref", json={"corner": "high-x high-y"}).status_code == 200
+    s = slot(reg, 9)
+    o = np.array(NORMS[9])
+    out = np.array(s["theoretical"]["outline"])
+    assert np.allclose(out[0], o) and np.allclose(out[2], o - [W, H])            # toward -X and -Y
+    # an array 0.4 mm off and turned 1.5 deg, found from this corner
+    t = math.radians(1.5)
+    oa = o + [0.4, -0.3]
+    far = oa - [W * math.cos(t) - H * math.sin(t), W * math.sin(t) + H * math.cos(t)]
+    for which, p in (("bl", oa), ("tr", far)):
+        x, y = px(reg, p)
+        assert reg.post("/api/reg/corner", json={"slot": 9, "which": which, "x": x, "y": y}).status_code == 200
+    m = slot(reg, 9)["measure"]
+    assert m["dx"] == pytest.approx(0.4, abs=0.02) and m["dy"] == pytest.approx(-0.3, abs=0.02)
+    assert m["theta_deg"] == pytest.approx(1.5, abs=0.05) and m["size"] == pytest.approx(1.0, abs=0.01)
+    assert reg.get("/api/run/setup").json()["ref"] == "high-x high-y"

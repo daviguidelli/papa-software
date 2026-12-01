@@ -130,3 +130,16 @@ def test_out_of_bounds_pattern_including_the_swab_footprint():
     edge = np.array([310.0, 141.0])                       # array reaches X 320: the swab's radius goes past
     bad = reg.corrected_settings(SETTINGS, edge, edge, 0.0, AXES)
     assert reg.footprint_problems(bad, _M())
+
+
+
+def test_reference_corner_on_the_high_side():
+    from papa.ops import registration as r
+    axes = {"local_x": "+X", "local_y": "-Y"}
+    out = r.theoretical_outline([100, 100], 10, 8, axes, (1, 1))
+    assert np.allclose(out, [[100, 100], [90, 100], [90, 92], [100, 92]])
+    # the pattern's (0, 0) (its sketch top-left: lowest X, highest Y) is the same physical corner either way
+    assert np.allclose(r.pattern_start([100, 100], 10, 8, axes, (1, 1)), [90, 100])
+    assert np.allclose(r.pattern_start([90, 92], 10, 8, axes, (-1, -1)), [90, 100])
+    m = r.measure([100, 100], 10, 8, axes, [100, 100], [90, 92], ref=(1, 1))
+    assert abs(m["theta_deg"]) < 1e-9 and abs(m["size"] - 1) < 1e-9
