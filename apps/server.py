@@ -5117,6 +5117,12 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
         c4 = _view_to_mm(auto["corners4"], sc)
     meas = regmod.measure(ot, w, h, axes, mm[0], mm[1], c4)
     probs = regmod.check(meas, _reg_limits())
+    sm, lim_ = out.get("seen_mm"), _reg_limits()
+    if sm and lim_.get("size_frac") is not None:
+        big, small = max(sm) / max(w, h) - 1, min(sm) / min(w, h) - 1
+        if max(abs(big), abs(small)) > float(lim_["size_frac"]):
+            probs.append(f"the camera sees the copper as {sm[0]:.1f} x {sm[1]:.1f} mm but the pattern is "
+                         f"{w:.1f} x {h:.1f} mm: check Array size, or the camera found only part of it")
     st = regmod.corrected_settings(_slot_settings(k), ot, mm[0], meas["theta_deg"], axes)
     if (st.get("start") or {}).get("z") is None:
         st["start"] = {**(st.get("start") or {}), "z": float(hub.machine.limits["z"][1])}
@@ -5201,7 +5207,10 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
              if cv2.pointPolygonTest(poly, tuple(float(t) for t in np.asarray(v, float).mean(0)), False) >= 0]
     if not cands:
         found = el.detect(np.ascontiguousarray(view[Y0:Y1, X0:X1]))
-        cands = alignmod.join_split([np.asarray(a.corners, float) + [X0, Y0] for a in found])
+        cands = [np.asarray(a.corners, float) + [X0, Y0] for a in found]
+    # within one mount, pieces of the same comb (split where the fingers pause
+    # for a bridge) are joined a little more readily than across the photo
+    cands = alignmod.join_split(cands, gap_frac=0.2, band=0.7)
     best, best_score = None, None
     lim = _reg_limits()
     d0 = float(np.hypot(*regmod.array_extent(w, h, hub.machine.axes)))
@@ -5226,6 +5235,14 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
         return {**tag, "note": "no array found in this slot"}
     cv_, bl, tr, size, dist, centre, c4 = best
     used.append(centre)
+    # the turn comes from the copper's edges, not from its diagonal: a diagonal
+    # compared with the pattern's turns into a false angle whenever the found
+    # copper is not exactly the pattern's size. The opposite corner is then put
+    # where the pattern's own corner falls at that turn.
+    edge = regmod.measure(ot, w, h, hub.machine.axes, c4[0], c4[2], c4).get("edge_theta_deg", 0.0)
+    diag0 = regmod.theoretical_outline(ot, w, h, hub.machine.axes)[2] - ot
+    bl = c4[0]
+    tr = bl + regmod.rot(edge) @ diag0
     conf = max(0.0, 1.0 - abs(size - 1) / max(1e-6, float(lim.get("size_frac") or 0.3)))
     conf *= max(0.0, 1.0 - dist / max(1e-6, float(lim.get("shift_mm") or 5.0)))
     to_px = lambda mm_: _mm_to_view([mm_], sc)[0].round(2).tolist()

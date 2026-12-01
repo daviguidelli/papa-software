@@ -422,6 +422,7 @@
                 <label>width <input type="number" id="rgBW" step="0.05" min="0.05"> mm</label>
               </div>
               <button class="sm danger" id="rgBDel" style="margin-top:6px" hidden>Delete selected bridge</button>
+              <button class="sm" id="rgB11" style="margin-top:6px">Make every bridge 1 × 1 mm</button>
               <p class="muted mono" id="rgBList" style="font-size:12px;margin:6px 0 0"></p>
             </div>
             <details style="margin-top:12px"><summary class="muted" style="font-size:12.5px;cursor:pointer">Settings</summary>
@@ -2339,7 +2340,7 @@ function rgPaint(){const a=RG.info;if(!a)return;const L=a.limits;
   $('#rgBList').textContent=br.length?br.map(b=>`${b.id||'B'} ${fmt(b.l,2)}×${fmt(b.w,2)}`).join(' · '):'no bridges';
   const ed=$('#rgBEdit').checked,sb=br.find(b=>b.id===RG.bsel);
   $('#rgBHint').hidden=!ed;$('#rgBSize').hidden=!ed;$('#rgBDel').hidden=!(ed&&sb);
-  if(ed){const d=sb||RG.nb||br[0]||{l:0.5,w:0.5};if(document.activeElement!==$('#rgBL'))$('#rgBL').value=fmt(d.l,2);if(document.activeElement!==$('#rgBW'))$('#rgBW').value=fmt(d.w,2)}
+  if(ed){const d=sb||RG.nb||{l:1,w:1};if(document.activeElement!==$('#rgBL'))$('#rgBL').value=fmt(d.l,2);if(document.activeElement!==$('#rgBW'))$('#rgBW').value=fmt(d.w,2)}
   rgDraw();if(typeof RU!=='undefined'&&S.mode==='run'){ruPaintMap();ruPaintRun();ruPhoto()}}
 // ---- photo crop under the diagram
 async function rgCropGet(){const s=rgSlot(RG.sel),a=RG.info;if(!s||!a||!a.photo||!$('#rgTPhoto').checked)return;
@@ -2410,7 +2411,7 @@ $('#rgCanvas').addEventListener('pointerdown',e=>{const s=rgSlot(RG.sel);if(!s||
     const hit=(s.bridges||[]).slice().reverse().find(b=>Math.abs(lp[0]-b.cx)<=b.l/2+.15&&Math.abs(lp[1]-b.cy)<=b.w/2+.15);
     if(hit){RG.bsel=hit.id;RG.bdrag={id:hit.id,off:[lp[0]-hit.cx,lp[1]-hit.cy],moved:false};$('#rgCanvas').setPointerCapture(e.pointerId);rgPaint();return}
     const w=RG.info.area.w,h=RG.info.area.h;
-    if(lp[0]>=0&&lp[0]<=w&&lp[1]>=0&&lp[1]<=h){const L=+$('#rgBL').value||.5,W=+$('#rgBW').value||.5,br=(s.bridges||[]).slice();
+    if(lp[0]>=0&&lp[0]<=w&&lp[1]>=0&&lp[1]<=h){const L=+$('#rgBL').value||1,W=+$('#rgBW').value||1,br=(s.bridges||[]).slice();
       let n=1;while(br.some(b=>b.id==='B'+n))n++;const nb={id:'B'+n,cx:+lp[0].toFixed(3),cy:+lp[1].toFixed(3),l:L,w:W};RG.nb={l:L,w:W};RG.bsel=nb.id;
       rgBridges(br.concat([nb]));return}
     RG.bsel=null;rgPaint();return}
@@ -2430,6 +2431,8 @@ async function rgBridges(list){try{RG.info=await post('/api/reg/bridges',{slot:R
 $('#rgBEdit').onchange=()=>{RG.bsel=null;rgPaint()};
 for(const [q,key] of [['#rgBL','l'],['#rgBW','w']])$(q).addEventListener('change',()=>{const v=+$(q).value;if(!(v>0))return;RG.nb={l:+$('#rgBL').value,w:+$('#rgBW').value};
   const s=rgSlot(RG.sel);if(!s||!RG.bsel)return;const br=s.bridges.map(b=>b.id===RG.bsel?{...b,[key]:v}:b);rgBridges(br)});
+$('#rgB11').onclick=()=>{const s=rgSlot(RG.sel);if(!s||!(s.bridges||[]).length)return;
+  if(confirm(`Set all ${s.bridges.length} bridges to 1 × 1 mm (centres stay where they are)? Undo brings the old sizes back.`))rgBridges(s.bridges.map(b=>({...b,l:1,w:1})))};
 $('#rgBDel').onclick=()=>{const s=rgSlot(RG.sel);if(!s||!RG.bsel)return;const br=s.bridges.filter(b=>b.id!==RG.bsel);RG.bsel=null;rgBridges(br)};
 // slot choice (pills here, Align buttons on the grid tiles)
 document.addEventListener('click',e=>{const b=e.target.closest('[data-rgsel]');if(!b)return;RG.sel=+b.dataset.rgsel;RG.bsel=null;RG.view=null;rgPaint();rgCropGet();

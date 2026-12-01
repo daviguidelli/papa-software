@@ -223,7 +223,7 @@ kbd{font:10px var(--mono);border:1px solid var(--line2);padding:0 4px;color:var(
         <span class="cap">New bridge size</span>
         <div class="row">
           <label><span>Length (X) mm</span><input type="number" id="nl" value="1" min="0.01" step="0.05"></label>
-          <label><span>Width (Y) mm</span><input type="number" id="nw" value="0.5" min="0.01" step="0.05"></label>
+          <label><span>Width (Y) mm</span><input type="number" id="nw" value="1" min="0.01" step="0.05"></label>
         </div>
         <button class="sm" id="useSel" style="margin-top:8px" disabled>Copy size from selected</button>
       </div>
@@ -340,7 +340,7 @@ const S={
   sub:null,subURL:null,subId:null,w:25,h:25,
   rects:[],sel:null,nid:1,
   tool:'corner',view:{s:1,x:0,y:0},fitS:1,
-  dims:{l:1,w:.5},step:.05,hist:[],fut:[],pre:null,
+  dims:{l:1,w:1},step:.05,hist:[],fut:[],pre:null,
   showImg:true,grid:false,space:false,loupe:null,hover:null
 };
 let CW=0,CH=0,dpr=1,drag=null,raf=0;
@@ -1004,9 +1004,8 @@ async function fsLoad(id){
     S.w=j.w;S.h=j.h;$('#szw').value=S.w;$('#szh').value=S.h;FS.sizeKnown=!!j.size_known;
     S.rects=(j.bridges||[]).map(b=>({id:S.nid++,cx:+b.cx,cy:+b.cy,l:+b.l,w:+b.w}));S.sel=null;S.hist=[];S.fut=[];
     FS.frame=j.frame||'array';
-    // new bridges default to the Scrub tab's bridge size (the measured one) until changed here
-    const sb=j.scrub&&j.scrub.bridges&&j.scrub.bridges[0];
-    if(sb&&!FS.nbTouched){$('#nl').value=+sb.l;$('#nw').value=+sb.w;if(S.dims){S.dims.l=+sb.l;S.dims.w=+sb.w}}
+    // new bridges are 1 x 1 mm unless changed here
+    if(!FS.nbTouched){$('#nl').value=1;$('#nw').value=1;if(S.dims){S.dims.l=1;S.dims.w=1}}
     const fr=$('#fsFrame');fr.hidden=FS.frame!=='glass';
     fr.textContent=FS.frame!=='glass'?'':(j.from_reference
       ?'This is '+id+'\'s whole glass, turned like the reference photo. It starts with the reference bridges: move, resize, add or delete them to match this substrate, then Save. The G-code is then compared to the reference, bridge by bridge.'
