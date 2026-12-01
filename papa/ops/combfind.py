@@ -158,3 +158,29 @@ def find_comb(rgb: np.ndarray, ppm: float, bounds_mm: tuple[float, float, float,
             "angle_deg": round(-best_a, 4),     # image y runs down, so a turn on the picture is the mirror one in mm
             "size_mm": [round(sw, 3), round(sh, 3)],
             "fingers": fingers, "fill": round(fill, 3), "score": round(best_s, 5)}
+
+
+def find_red_mark(rgb: np.ndarray, ppm: float, bounds_mm: tuple[float, float, float, float],
+                  expect_mm: Any, radius_mm: float = 6.0,
+                  area_mm2: tuple[float, float] = (0.05, 12.0)) -> list[float] | None:
+    """The red pen mark at the glass corner: the centre (printer mm) of the red
+    blob nearest `expect_mm` within radius_mm, or None. Red means clearly
+    redder than green and blue (copper is brown, the mounts white or blue)."""
+    import cv2
+
+    x0, y0, x1, y1 = (float(v) for v in bounds_mm)
+    f = rgb.astype(np.int16)
+    r, g, b = f[..., 0], f[..., 1], f[..., 2]
+    m = ((r - g > 35) & (r - b > 30) & (r > 90)).astype(np.uint8)
+    n, lab, stats, cent = cv2.connectedComponentsWithStats(m, 8)
+    best, best_d = None, None
+    for i in range(1, n):
+        a = stats[i, cv2.CC_STAT_AREA] / (ppm * ppm)
+        if not area_mm2[0] <= a <= area_mm2[1]:
+            continue
+        cx, cy = cent[i]
+        p = [x0 + cx / ppm, y1 - cy / ppm]
+        d = float(np.hypot(p[0] - float(expect_mm[0]), p[1] - float(expect_mm[1])))
+        if d <= radius_mm and (best_d is None or d < best_d):
+            best, best_d = p, d
+    return None if best is None else [round(best[0], 4), round(best[1], 4)]

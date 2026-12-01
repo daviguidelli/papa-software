@@ -337,7 +337,7 @@
           <div id="ruPts" class="mono" style="font-size:12.5px;margin-top:6px"></div>
         </div>
         <div>
-          <b style="font-size:14px">Array size</b> <span class="muted" style="font-size:12.5px">the copper electrode array, corner to corner</span>
+          <b style="font-size:14px">Area to wipe</b> <span class="muted" style="font-size:12.5px">the glass substrate, from the red-mark corner (the Scrub tab's size)</span>
           <div class="row" style="gap:10px;margin-top:6px;align-items:center;flex-wrap:wrap">
             <label class="rgInl">width (X) <input type="number" id="ruW" step="0.01" min="1"> mm</label>
             <label class="rgInl">height (Y) <input type="number" id="ruH" step="0.01" min="1"> mm</label>
@@ -376,7 +376,7 @@
           <p class="label" style="margin:0">3 · Check slot</p>
           <span class="muted" id="rgInfo" style="font-size:12.5px"></span>
         </div>
-        <p class="note" style="margin:4px 0 10px">Grey dashed is where the array should be; green is where it really is, over the photo. Line the green up with the copper using X, Y and rotation (or drag the green and blue dots), then Confirm. For anything more, Sketch in depth.</p>
+        <p class="note" style="margin:4px 0 10px">Grey dashed is where the glass should be (the whole area to wipe); green is where it really is: from the red mark at the glass corner, turned like the copper (gold dotted). Bridges move onto the copper's middle gap. Adjust with X, Y and rotation (or drag the dots), then Confirm.</p>
         <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
           <button id="rgConfAll">Confirm all that fit</button>
           <button class="gold" id="rgG">Corrected G-code ↓</button>
@@ -392,7 +392,8 @@
             <div class="row rgLegend" style="gap:14px;flex-wrap:wrap;margin-top:8px;font-size:12.5px">
               <span><i style="border-top:2px dashed #888"></i>should be</span>
               <span><i style="border-top:3px solid #3f9f4f"></i>actual array</span>
-              <span><i style="border-top:2px dotted #e0a020"></i>camera found</span>
+              <span><i style="border-top:2px dotted #e0a020"></i>copper (camera)</span>
+              <span><b style="color:#ff2a6d">◎</b> red mark found</span>
               <span><b style="color:#d23c32">●</b> origin</span><span><b style="color:#3f9f4f">●</b> drag to move</span><span><b style="color:#3366e0">●</b> drag to turn</span>
               <span><i style="width:12px;height:8px;background:rgba(51,102,224,.35);border:1px solid #3366e0"></i>bridge</span>
               <label><input type="checkbox" id="rgTPhoto" checked> photo</label>
@@ -2334,8 +2335,9 @@ function rgPaint(){const a=RG.info;if(!a)return;const L=a.limits;
   const pt=s.pattern||{},sm=s.seen_mm;
   const off=sm&&pt.w&&(Math.abs(Math.max(...sm)/Math.max(pt.w,pt.h)-1)>0.15||Math.abs(Math.min(...sm)/Math.min(pt.w,pt.h)-1)>0.15);
   $('#rgPat').innerHTML=`Size: ${fmt(pt.w||0,2)} × ${fmt(pt.h||0,2)} mm (Scrub tab) · bridges: ${pt.own?'its own sketch':'shared'} (${(s.bridges||[]).length})`
-    +(sm?`<br>Camera sees this array as ${fmt(sm[0],2)} × ${fmt(sm[1],2)} mm`:'')
-    +(off?`<br><span style="color:#e0a030">⚠ The pattern size doesn't match what the camera sees, so the outline and the photo can't line up. Set the right size in Setup → Array size (it is the Scrub tab's size).</span>`:'');
+    +(sm?`<br>Copper found: ${fmt(sm[0],2)} × ${fmt(sm[1],2)} mm`:'')
+    +(s.measure?(s.mark_mm?'<br>Red mark found at the glass corner':`<br><span style="color:#e0a030">Red mark not seen: glass placed at the saved point</span>`):'')
+    +(s.bridge_shift_mm?`<br>Bridges moved ${fmt(s.bridge_shift_mm[0],2)}, ${fmt(s.bridge_shift_mm[1],2)} mm onto the copper's gap`:'');
   $('#rgShared').hidden=!pt.own;$('#rgSketch').disabled=!s.sid;$('#rgSketch').title=s.sid?'Open the bridge sketcher on this slot\'s photo; its saved sketch is then used for this slot':'No substrate found in this slot on the last photo';
   const br=s.bridges||[];
   $('#rgBList').textContent=br.length?br.map(b=>`${b.id||'B'} ${fmt(b.l,2)}×${fmt(b.w,2)}`).join(' · '):'no bridges';
@@ -2377,6 +2379,7 @@ function rgDraw(){const c=$('#rgCanvas');if(!c||!c.offsetParent)return;const r=c
   if(s.actual_outline){poly(s.actual_outline,'#3f9f4f',2.4,null,'rgba(63,159,79,.07)');if(showPath)path(P.corrected,'#3f9f4f',2)}
   // the copper's edges exactly as the camera found them
   if(s.seen_outline&&$('#rgTPhoto').checked)poly(s.seen_outline,'#e0a020',1.6,[3,3]);
+  if(s.mark_mm){ctx.beginPath();ctx.arc(X(s.mark_mm[0]),Y(s.mark_mm[1]),11,0,7);ctx.lineWidth=2.5;ctx.strokeStyle='#ff2a6d';ctx.stroke()}
   // bridges, on the actual array if known
   const fr=(s.frame&&(s.frame.corrected||s.frame.original));
   if(fr)for(const b of (s.bridges||[])){const q=rgBridgePoly(fr,b);poly(q,'#3366e0',b.id===RG.bsel?2.6:1.4,null,'rgba(51,102,224,.30)')}
@@ -2428,7 +2431,9 @@ $('#rgCanvas').addEventListener('pointermove',e=>{const s=rgSlot(RG.sel);if(!s||
     const t=(Math.atan2(p[1]-bl[1],p[0]-bl[0])-Math.atan2(d0[1],d0[0]))*180/Math.PI;rgAdjust([dx,dy,((t+540)%360)-180],RG.drag.first)}
   RG.drag.first=false});
 $('#rgCanvas').addEventListener('pointerup',()=>{if(RG.bdrag){const d=RG.bdrag;RG.bdrag=null;if(d.moved)rgBridges(rgSlot(RG.sel).bridges.slice())}RG.drag=null;rgDraw()});
-async function rgBridges(list){try{RG.info=await post('/api/reg/bridges',{slot:RG.sel,bridges:list});rgPaint()}catch(e){say('Bridges: '+(e.message||e),'err');rgLoad(true)}}
+async function rgBridges(list){const sh=(rgSlot(RG.sel)||{}).bridge_shift_mm;
+  if(sh)list=list.map(b=>({...b,cx:+(b.cx-sh[0]).toFixed(3),cy:+(b.cy-sh[1]).toFixed(3)}));   // saved as drawn for all slots
+  try{RG.info=await post('/api/reg/bridges',{slot:RG.sel,bridges:list});rgPaint()}catch(e){say('Bridges: '+(e.message||e),'err');rgLoad(true)}}
 $('#rgBEdit').onchange=()=>{RG.bsel=null;rgPaint()};
 for(const [q,key] of [['#rgBL','l'],['#rgBW','w']])$(q).addEventListener('change',()=>{const v=+$(q).value;if(!(v>0))return;RG.nb={l:+$('#rgBL').value,w:+$('#rgBW').value};
   const s=rgSlot(RG.sel);if(!s||!RG.bsel)return;const br=s.bridges.map(b=>b.id===RG.bsel?{...b,[key]:v}:b);rgBridges(br)});
@@ -2472,7 +2477,7 @@ function ruPaintSetup(){const s=RU.setup;if(!s)return;const c=s.camera;
   $('#ruPts').innerHTML=c.list.map(p=>`<span style="display:inline-flex;gap:6px;align-items:center;margin:0 12px 4px 0">#${p.i+1} X ${fmt(p.mm[0],2)} Y ${fmt(p.mm[1],2)}${p.err_mm!=null?` · ${fmt(p.err_mm,2)} mm`:''} <button class="sm" data-rudel="${p.i}" title="Delete this point">×</button></span>`).join('')
     +(c.worst_mm!=null&&c.worst_mm>0.3?`<div class="note" style="color:#e0a030;margin-top:6px">The points don't agree with each other by up to ${fmt(c.worst_mm,2)} mm. Each paired point is still placed exactly where you saved it, but in between the photo can be off by about that much. Usual causes: marks at different heights (glass vs. mount top vs. aluminium plate: the camera sees higher things bigger and shifted), a click not exactly on the mark (zoom in), or points bunched together. Best: pair copper corners on substrates in far-apart slots (e.g. 1, 3, 7, 9), all at glass height, and delete the off ones (×).</div>`:'');
   for(const [q,v] of [['#ruW',s.array.w],['#ruH',s.array.h]])if(document.activeElement!==$(q))$(q).value=v;
-  const m=s.array.measured;$('#ruMeas').textContent=m?`camera measures ${fmt(m[0],2)} × ${fmt(m[1],2)} mm`:'';$('#ruUseMeas').hidden=!m;
+  const m=s.array.measured;$('#ruMeas').textContent=m?`copper found: about ${fmt(m[0],2)} × ${fmt(m[1],2)} mm`:'';$('#ruUseMeas').hidden=true;
   if(document.activeElement!==$('#ruSlide'))$('#ruSlide').value=s.slide.mm==null?'':s.slide.mm;
   $('#ruSlideAbs').textContent=s.slide.abs!=null?`= Z ${fmt(s.slide.abs,3)}`:'not set';
   {const sel=$('#ruPairSlot'),prev=sel.value,sl=((RG.info&&RG.info.slots)||[]).filter(x=>x.theoretical);

@@ -4368,7 +4368,8 @@ def _slot_scrub(k: int, force: bool = False) -> dict:
             raise HTTPException(409, f"Slot {k}: {why}. Review it in Array alignment and confirm (or turn off "
                                      "'require confirmed alignment').")
         mm_ = r["measure"]
-        s = regmod.corrected_settings(_slot_settings(k), ot, mm_["origin_actual"], mm_["theta_deg"],
+        s = regmod.corrected_settings(_shifted_bridges(_slot_settings(k), r.get("bridge_shift_mm")), ot,
+                                      mm_["origin_actual"], mm_["theta_deg"],
                                       hub.machine.axes, float(z), _reg_ref())
     else:
         s = regmod.corrected_settings(_slot_settings(k), ot, ot, 0.0, hub.machine.axes, float(z), _reg_ref())
@@ -5042,6 +5043,45 @@ def _slot_settings(k: int | None) -> dict:
     return st
 
 
+def _shifted_bridges(settings: dict, shift: Any) -> dict:
+    """The settings with every bridge moved by shift (pattern mm)."""
+    if not shift or (abs(shift[0]) < 1e-9 and abs(shift[1]) < 1e-9):
+        return settings
+    st = dict(settings)
+    st["bridges"] = [{**b, "cx": round(float(b["cx"]) + shift[0], 3), "cy": round(float(b["cy"]) + shift[1], 3)}
+                     for b in settings.get("bridges") or []]
+    return st
+
+
+def _bridge_shift(k: int, auto: dict | None, sc: dict | None, ot: Any, oa: Any, theta: float) -> list | None:
+    """How far (pattern mm) to move slot k's bridges so their middle sits on the
+    middle of the copper the camera found, with the glass placed at oa, turned
+    theta. The bridges are drawn once for all slots, centred on where the
+    copper's gap is expected; the copper is not always printed in the same
+    place on the glass. None when there is no copper or the move would be
+    implausible (over 4 mm)."""
+    import numpy as np
+
+    br = _slot_settings(k).get("bridges") or []
+    if not br or not auto or not auto.get("corners4") or sc is None:
+        return None
+    c4 = _view_to_mm(auto["corners4"], sc)
+    if c4 is None:
+        return None
+    w, h = _reg_area(k)
+    axes = hub.machine.axes
+    # the copper's centre, taken back onto the unturned theoretical glass
+    p = np.asarray(ot, float) + regmod.rot(-theta) @ (np.asarray(c4.mean(0), float) - np.asarray(oa, float))
+    S0 = regmod.pattern_start(ot, w, h, axes, _reg_ref())
+    ux = np.asarray(to_machine(axes, S0[0], S0[1], 1.0, 0.0)) - S0
+    uy = np.asarray(to_machine(axes, S0[0], S0[1], 0.0, 1.0)) - S0
+    lx, ly = float((p - S0) @ ux), float((p - S0) @ uy)
+    ncx = float(np.mean([b["cx"] for b in br]))
+    ncy = float(np.mean([b["cy"] for b in br]))
+    d = [round(lx - ncx, 3), round(ly - ncy, 3)]
+    return d if np.hypot(*d) <= 4.0 else None
+
+
 def _reg_area(k: int | None = None) -> tuple[float, float]:
     a = scrubmod.merged(_slot_settings(k))["area"]
     return float(a["w"]), float(a["h"])
@@ -5087,6 +5127,9 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
         if c4m is not None:
             out["seen_mm"] = [round(float(np.linalg.norm(c4m[1] - c4m[0])), 2), round(float(np.linalg.norm(c4m[3] - c4m[0])), 2)]
             out["seen_outline"] = c4m.round(4).tolist()          # the copper's 4 corners as the camera found them
+    if auto and auto.get("mark"):
+        mk = _view_to_mm([auto["mark"]], sc)
+        out["mark_mm"] = None if mk is None else mk[0].round(4).tolist()       # the red mark at the glass corner
     own_p = _slot_pattern(k)
     out["pattern"] = {"own": bool(own_p), "name": (own_p or {}).get("name") or (f"S{k} sketch" if own_p else "Scrub tab"),
                       "w": w, "h": h, "sketch_size": [own_p["area"]["w"], own_p["area"]["h"]] if own_p else None}
@@ -5136,12 +5179,14 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
     meas = regmod.measure(ot, w, h, axes, mm[0], mm[1], c4, _reg_ref())
     probs = regmod.check(meas, _reg_limits())
     sm, lim_ = out.get("seen_mm"), _reg_limits()
-    if sm and lim_.get("size_frac") is not None:
-        big, small = max(sm) / max(w, h) - 1, min(sm) / min(w, h) - 1
-        if max(abs(big), abs(small)) > float(lim_["size_frac"]):
-            probs.append(f"the camera sees the copper as {sm[0]:.1f} x {sm[1]:.1f} mm but the pattern is "
-                         f"{w:.1f} x {h:.1f} mm: check Array size, or the camera found only part of it")
-    st = regmod.corrected_settings(_slot_settings(k), ot, mm[0], meas["theta_deg"], axes, ref=_reg_ref())
+    if sm and (max(sm) > 1.1 * max(w, h) or min(sm) > 1.1 * min(w, h)):
+        probs.append(f"the camera sees the copper as {sm[0]:.1f} x {sm[1]:.1f} mm, bigger than the "
+                     f"{w:.1f} x {h:.1f} mm area to wipe: check the Scrub tab size")
+    shift = _bridge_shift(k, auto, sc, ot, mm[0], meas["theta_deg"])
+    out["bridge_shift_mm"] = shift
+    out["bridges"] = _shifted_bridges(_slot_settings(k), shift)["bridges"]
+    st = regmod.corrected_settings(_shifted_bridges(_slot_settings(k), shift), ot, mm[0], meas["theta_deg"], axes,
+                                   ref=_reg_ref())
     if (st.get("start") or {}).get("z") is None:
         st["start"] = {**(st.get("start") or {}), "z": float(hub.machine.limits["z"][1])}
     probs += regmod.footprint_problems(st, hub.machine)
@@ -5172,6 +5217,7 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
                     for i, g in enumerate(paths)]
         base = regmod.corrected_settings(_slot_settings(k), ot, ot, 0.0, axes, ref=_reg_ref())
         po, pc = regmod.path_points(base, axes), regmod.path_points(st, axes)
+        out["bridges_original"] = list(_slot_settings(k).get("bridges") or [])
         out["preview"] = {"original": px(po), "corrected": px(pc)}
         out["paths_mm"] = {"original": po, "corrected": pc}
     return out
@@ -5210,33 +5256,43 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
     lo, hi = th_mm.min(0) - m_, th_mm.max(0) + m_
     ppm = 20.0
     img = _mm_image(sc, lo[0], lo[1], hi[0], hi[1], ppm)
-    comb = None
+    comb, mark = None, None
     if img is not None:
         try:
+            # the copper sits inside the glass pattern: smaller than it, but not tiny
             comb = combmod.find_comb(img, ppm, (lo[0], lo[1], hi[0], hi[1]), expect_centre_mm=c_mm,
-                                     expect_size_mm=regmod.array_extent(w, h, hub.machine.axes))
+                                     expect_size_mm=regmod.array_extent(w, h, hub.machine.axes),
+                                     size_range=(0.35, 1.15))
         except Exception:                                    # noqa: BLE001
             comb = None
+        if comb is not None:
+            try:
+                # the red pen mark at the glass corner: where the slot point should be
+                mark = combmod.find_red_mark(img, ppm, (lo[0], lo[1], hi[0], hi[1]), expect_mm=ot, radius_mm=6.0)
+            except Exception:                                # noqa: BLE001
+                mark = None
     if comb is not None:
-        c4 = np.asarray(comb["corners_mm"], float)           # BL, BR, TR, TL in printer mm
+        c4 = np.asarray(comb["corners_mm"], float)           # the copper: BL, BR, TR, TL in printer mm
         centre = c4.mean(0)
         if not any(np.linalg.norm(centre - u) < 2.0 for u in used):
-            rx, ry = _reg_ref()
-            proj = c4 @ np.array([rx, ry], float)
-            bl = c4[int(np.argmax(proj))]                    # the copper's corner on the slot points' side
-            diag0 = th_mm[2] - ot
-            tr = bl + regmod.rot(float(comb["angle_deg"])) @ diag0
             used.append(centre)
+            theta = float(comb["angle_deg"])                 # the glass turns with the copper printed on it
+            diag0 = th_mm[2] - ot
+            # the glass corner: the red mark if the camera sees it, else the saved point
+            ref_pt = np.asarray(mark, float) if mark is not None else ot.copy()
+            tr = ref_pt + regmod.rot(theta) @ diag0
             lim = _reg_limits()
-            sw, sh = comb["size_mm"]
-            fit_ = 1.0 - min(1.0, max(abs(max(sw, sh) / max(w, h) - 1), abs(min(sw, sh) / min(w, h) - 1))
-                             / max(1e-6, float(lim.get("size_frac") or 0.3)))
-            dist = float(np.linalg.norm(bl - ot))
-            conf = max(0.0, fit_) * max(0.0, 1.0 - dist / max(1e-6, float(lim.get("shift_mm") or 5.0)))
+            dist = float(np.linalg.norm(ref_pt - ot))
+            conf = (1.0 if mark is not None else 0.6) * max(0.0, 1.0 - dist / max(1e-6, float(lim.get("shift_mm") or 5.0)))
             to_px = lambda mm_: _mm_to_view([mm_], sc)[0].round(2).tolist()
-            return {**tag, "bl": to_px(bl), "tr": to_px(tr),
-                    "corners4": [to_px(p) for p in c4], "confidence": round(conf, 3),
-                    "method": "comb", "fingers": comb["fingers"]}
+            rec = {**tag, "bl": to_px(ref_pt), "tr": to_px(tr),
+                   "corners4": [to_px(p) for p in c4], "confidence": round(conf, 3),
+                   "method": "red mark + copper" if mark is not None else "copper", "fingers": comb["fingers"]}
+            if mark is not None:
+                rec["mark"] = to_px(mark)
+            else:
+                rec["note"] = "red mark not seen: glass placed at the saved point, turned like the copper"
+            return rec
     if quad is None:
         th = _mm_to_view(regmod.theoretical_outline(ot, w, h, hub.machine.axes, _reg_ref()), sc)
         if th is None:

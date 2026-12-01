@@ -303,3 +303,21 @@ def test_slot_points_on_the_highest_x_highest_y_corner(reg):
     assert m["dx"] == pytest.approx(0.4, abs=0.02) and m["dy"] == pytest.approx(-0.3, abs=0.02)
     assert m["theta_deg"] == pytest.approx(1.5, abs=0.05) and m["size"] == pytest.approx(1.0, abs=0.01)
     assert reg.get("/api/run/setup").json()["ref"] == "high-x high-y"
+
+
+def test_bridges_move_onto_the_copper_found(reg):
+    """The glass is the area to wipe; the bridges follow the middle of the copper
+    the camera found on it (here 0.5 mm along the pattern's x, 0.3 along its y)."""
+    srv = reg.server
+    sc = srv.hub.align_scan
+    ot = np.array(NORMS[9])
+    S0 = np.array([ot[0], ot[1] + H])                     # pattern (0, 0): lowest X, highest Y of the glass
+    c = S0 + [3.0 + 0.5, -(2.0 + 0.3)]                    # bridge B1 is at (3, 2): copper centre a bit off
+    cu = np.array([c + [-2, -1.5], c + [2, -1.5], c + [2, 1.5], c + [-2, 1.5]])
+    rec = {"scan": sc.get("scan_id"), "time": sc.get("time"), "bl": px(reg, ot),
+           "tr": px(reg, ot + [W, H]), "corners4": [px(reg, p) for p in cu], "confidence": 1.0}
+    srv._reg_save("slot_auto", 9, rec)
+    s = slot(reg, 9)
+    assert s["bridge_shift_mm"] == pytest.approx([0.5, 0.3], abs=0.02)
+    assert s["bridges"][0]["cx"] == pytest.approx(3.5, abs=0.02) and s["bridges"][0]["cy"] == pytest.approx(2.3, abs=0.02)
+    assert s["bridges_original"][0]["cx"] == 3

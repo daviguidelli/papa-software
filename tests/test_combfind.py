@@ -68,3 +68,17 @@ def test_far_from_the_expected_size_is_refused():
     img, _ = picture()
     assert find_comb(img, PPM, (X0, Y0, X1, Y1), expect_size_mm=(22, 17)) is not None
     assert find_comb(img, PPM, (X0, Y0, X1, Y1), expect_size_mm=(50, 40)) is None
+
+
+def test_red_mark_at_the_glass_corner():
+    from papa.ops.combfind import find_red_mark
+    img = np.full((1200, 1200, 3), 235, np.uint8)
+
+    def P(x, y):
+        return int(round((x - X0) * PPM)), int(round((Y1 - y) * PPM))
+    cv2.circle(img, P(40.3, 42.7), 9, (200, 60, 70), -1)          # the pen mark
+    cv2.circle(img, P(10.0, 10.0), 12, (210, 50, 50), -1)         # red tape on another mount, far away
+    cv2.circle(img, P(41.5, 40.0), 9, (120, 85, 60), -1)          # copper-brown, not red
+    p = find_red_mark(img, PPM, (X0, Y0, X1, Y1), expect_mm=(41, 42), radius_mm=6)
+    assert p == pytest.approx([40.3, 42.7], abs=0.08)
+    assert find_red_mark(img, PPM, (X0, Y0, X1, Y1), expect_mm=(25, 25), radius_mm=6) is None
