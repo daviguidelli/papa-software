@@ -411,3 +411,33 @@ def test_an_array_split_at_its_bridge_gap_is_joined_but_neighbours_stay_apart():
     assert len(join_split([R(0, 0, 250, 200), R(560, 0, 810, 200)])) == 2  # arrays in neighbouring slots
     assert len(join_split([R(0, 0, 250, 200), R(60, -70, 190, -10)])) == 2  # a clamp just above
     assert len(join_split([R(0, 0, 250, 200), R(255, 20, 300, 180)])) == 2  # a shorter part just beside
+
+
+@pytest.mark.parametrize("start_z,safe", [(140.0, None), (140.0, 90.0), (41.0, 90.0), (41.0, None)])
+def test_scrub_only_lowers_once_it_is_over_the_start(start_z, safe):
+    """Z only rises before the travel to the start; going down onto the glass is
+    the last thing, right above the start (it must not travel low across the plate)."""
+    class M:
+        axes = AXES
+        limits = {"x": [0, 350], "y": [0, 350], "z": [0, 340]}
+
+        def in_limits(self, x, y, z):
+            return True
+    st = sc.merged({"start": {"x": 120, "y": 80, "z": 40, "ref": None}, "swab_mm": 1.0, "area": {"w": 6, "h": 4}})
+    mock = MockMoonraker()
+    mock.speed_factor = 0
+    mock.homed = "xyz"
+    mock.x, mock.y, mock.z = 10.0, 10.0, start_z
+    sc.ScrubRunner(lambda: mock, M()).execute(st, sc.plan(st), lambda: None, safe_z=safe)
+    trace, z, x, y = [], start_z, 10.0, 10.0
+    for line in mock.log:
+        if not line.startswith(("G0", "G1")):
+            continue
+        t = dict((p[0], float(p[1:])) for p in line.split()[1:] if p[0] in "XYZ")
+        x, y, z = t.get("X", x), t.get("Y", y), t.get("Z", z)
+        trace.append((x, y, z))
+    first_down = next(i for i, (a, b) in enumerate(zip(trace, trace[1:])) if b[2] < a[2] - 1e-9) + 1
+    first_xy = next(i for i, p in enumerate(trace) if (p[0], p[1]) != (10.0, 10.0))
+    assert first_xy < first_down                                     # X and Y travel happens before any lowering
+    assert trace[first_down][:2] == pytest.approx((120.0, 80.0))     # lowering happens over the start
+    assert max(p[2] for p in trace[:first_down]) >= max(start_z, safe or 0, 43.0) - 1e-9

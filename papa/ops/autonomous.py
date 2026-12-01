@@ -214,6 +214,7 @@ class AutoRunner:
             ("Close the jaws", lambda: self._close_jaws(st, t)),
             ("Wait for the grip", lambda: self._sleep(float(st["grip_wait_s"]))),
             ("Lift the swab", lambda: self._z_to(float(t["z"]) + float(st["lift_mm"]), st)),
+            ("Rise to safe Z", lambda: self._lift_to_safe(st)),
             ("Move to the centre of the gantry", lambda: self._xy_to(c["x"], c["y"], st)),
         ]
 

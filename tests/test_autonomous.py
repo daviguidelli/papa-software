@@ -70,7 +70,8 @@ def test_grip_goes_up_then_xy_then_down_then_lifts_to_centre(taught):
     assert "X40" in new[1] and "Y60" in new[1] and "Z" not in new[1]
     assert "Z40" in new[2] and "X" not in new[2]          # then down onto the swab
     assert "Z70" in new[3]                                # 40 + 30 mm lift
-    assert "X175" in new[4] and "Y175" in new[4]          # centre of the gantry
+    assert "Z90" in new[4] and "X" not in new[4]          # back up to safe Z before any travel
+    assert "X175" in new[5] and "Y175" in new[5]          # centre of the gantry
     g = taught.server.hub.gripper
     assert g.log[-1] == "close" and "open" in g.log
 

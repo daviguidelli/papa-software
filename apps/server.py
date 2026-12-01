@@ -1467,7 +1467,7 @@ def scrub_clear_start() -> dict:
 def scrub_run() -> dict:
     hub.require_idle()
     try:
-        hub.thread = hub.scrub.start(_scrub_settings(), hub.guard.ref, hub.guard.floor)
+        hub.thread = hub.scrub.start(_scrub_settings(), hub.guard.ref, hub.guard.floor, _travel_z())
     except scrubmod.ScrubError as exc:
         raise HTTPException(400, str(exc)) from exc
     return hub.scrub.status.as_dict()
@@ -3246,7 +3246,7 @@ def reference_gcode_download(z: float | None = None) -> Response:
         f"; bridges: {len(sk['bridges'])}, sketch {sk['area']['w']:g} x {sk['area']['h']:g} mm",
     ])
     try:
-        text = scrubmod.to_gcode(st, hub.machine.axes, header=head)
+        text = scrubmod.to_gcode(st, hub.machine.axes, header=head, safe_z=_travel_z())
     except scrubmod.ScrubError as exc:
         raise HTTPException(400, str(exc)) from exc
     return Response(text, media_type="text/plain",
@@ -3605,7 +3605,7 @@ def align_substrate_gcode(sid: str, z: float | None = None) -> Response:
             lines += [f";   {b['id']}: REMOVED (was X{b['ref'][0]:.3f} Y{b['ref'][1]:.3f})" for b in cmp_["removed"]]
         head = "\n".join(lines + [f"; WARNING: {w}" for w in p.warnings])
         try:
-            text = scrubmod.to_gcode(st, hub.machine.axes, header=head)
+            text = scrubmod.to_gcode(st, hub.machine.axes, header=head, safe_z=_travel_z())
         except scrubmod.ScrubError as exc:
             raise HTTPException(400, str(exc)) from exc
         name = "scrub.gcode"
@@ -3734,7 +3734,7 @@ def align_scrub(payload: dict) -> dict:
     hub.require_idle()
     st = _substrate_scrub(str(payload.get("id")), bool(payload.get("force")))
     try:
-        hub.thread = hub.scrub.start(st, hub.guard.ref, hub.guard.floor)
+        hub.thread = hub.scrub.start(st, hub.guard.ref, hub.guard.floor, _travel_z())
     except scrubmod.ScrubError as exc:
         raise HTTPException(400, str(exc)) from exc
     return hub.scrub.status.as_dict()
@@ -3869,7 +3869,7 @@ def align_run_all(payload: dict) -> dict:
                     t.join()
                     err = hub.routine.status.error
                 else:
-                    t = hub.scrub.start(job["st"], hub.guard.ref, hub.guard.floor)
+                    t = hub.scrub.start(job["st"], hub.guard.ref, hub.guard.floor, _travel_z())
                     t.join()
                     err = getattr(hub.scrub.status, "error", None)
                 err = err or None
@@ -4210,6 +4210,17 @@ CORNER_REFS = {          # which corner of the array a slot's point is, in print
 }
 
 
+def _travel_z() -> float | None:
+    """The height to travel at between places: the saved safe height (Z
+    reference panel), else the routine's safe Z. Scrubbing rises to it before
+    any XY move and comes down only once over the start."""
+    try:
+        z = zhomemod.absolute(_zhome_settings(), "safe_mm") or _auto_settings().get("safe_z")
+        return float(z) if z is not None else None
+    except Exception:                                    # noqa: BLE001
+        return None
+
+
 def _reg_ref() -> tuple:
     """The slot points' corner of the copper as (X side, Y side), for papa.ops.registration."""
     sx, sy = CORNER_REFS[_corner_ref()]
@@ -4376,7 +4387,7 @@ def routine3x3_scrub(payload: dict) -> dict:
         raise HTTPException(400, "slot: 1 to 9") from exc
     st = _slot_scrub(k, bool(payload.get("force")))
     try:
-        hub.thread = hub.scrub.start(st, hub.guard.ref, hub.guard.floor)
+        hub.thread = hub.scrub.start(st, hub.guard.ref, hub.guard.floor, _travel_z())
     except scrubmod.ScrubError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {**hub.scrub.status.as_dict(), "slot": k, "start": st["start"]}
@@ -5202,7 +5213,8 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
     comb = None
     if img is not None:
         try:
-            comb = combmod.find_comb(img, ppm, (lo[0], lo[1], hi[0], hi[1]), expect_centre_mm=c_mm)
+            comb = combmod.find_comb(img, ppm, (lo[0], lo[1], hi[0], hi[1]), expect_centre_mm=c_mm,
+                                     expect_size_mm=regmod.array_extent(w, h, hub.machine.axes))
         except Exception:                                    # noqa: BLE001
             comb = None
     if comb is not None:
@@ -5262,6 +5274,11 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
         s = cm @ np.array([rx, ry], float)
         bl, tr = cm[int(np.argmax(s))], cm[int(np.argmin(s))]           # the slot points' corner and its opposite
         size = float(np.linalg.norm(tr - bl) / d0)
+        ex_, ey_ = regmod.array_extent(w, h, hub.machine.axes)
+        e1, e2 = float(np.linalg.norm(cm[1] - cm[0])), float(np.linalg.norm(cm[3] - cm[0]))
+        a_found, a_want = max(e1, e2) / max(1e-6, min(e1, e2)), max(ex_, ey_) / max(1e-6, min(ex_, ey_))
+        if not 0.55 <= size <= 1.6 or not 0.6 <= a_found / a_want <= 1.65:
+            continue                                                     # not array-sized or -shaped: a shadow, an edge
         dist = float(np.linalg.norm(bl - ot))
         centre = cm.mean(0)
         if any(np.linalg.norm(centre - u) < 2.0 for u in used):
@@ -5811,7 +5828,7 @@ def run_scrub_slots(payload: dict) -> dict:
             while b.queue and not b.stop:
                 job = b.queue.pop(0)
                 b.current = {"slot": job["slot"], "sid": job["sid"]}
-                t = hub.scrub.start(job["st"], hub.guard.ref, hub.guard.floor)
+                t = hub.scrub.start(job["st"], hub.guard.ref, hub.guard.floor, _travel_z())
                 t.join()
                 err = getattr(hub.scrub.status, "error", None) or None
                 b.done.append({"slot": job["slot"], "sid": job["sid"], "error": err})
@@ -5891,7 +5908,7 @@ def reg_gcode(slots: str = "", z: float | None = None) -> Response:
         head = (f"\n; ===== slot {k}: dX {mm_.get('dx', 0):+.3f} dY {mm_.get('dy', 0):+.3f} mm, "
                 f"turn {mm_.get('theta_deg', 0):+.3f} deg ({r.get('status')}) =====")
         try:
-            parts.append(scrubmod.to_gcode(st, hub.machine.axes, head))
+            parts.append(scrubmod.to_gcode(st, hub.machine.axes, head, safe_z=_travel_z()))
         except scrubmod.ScrubError as exc:
             raise HTTPException(400, f"Slot {k}: {exc}") from exc
     return Response("\n".join(parts), media_type="text/plain",

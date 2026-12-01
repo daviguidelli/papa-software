@@ -185,7 +185,8 @@ def plan(settings: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def to_gcode(settings: dict[str, Any], axes: dict[str, str], header: str = "") -> str:
+def to_gcode(settings: dict[str, Any], axes: dict[str, str], header: str = "",
+             safe_z: float | None = None) -> str:
     """The same moves ScrubRunner.execute makes, as a G-code file (mm,
     absolute): rise, travel to the start, lower to contact, scrub, hop over
     bridges, rise at the end. Needs start x, y, z."""
@@ -205,7 +206,12 @@ def to_gcode(settings: dict[str, Any], axes: dict[str, str], header: str = "") -
 
     out = [ln for ln in header.splitlines()] + [
         f"; scrub: {p['rows']} rows, {p['hops']} hops, swab {float(st['swab_mm']):g} mm, contact Z {cz:g}",
-        "G21", "G90", f"G0 Z{tz:.3f} F{fz:.0f}", f"G0 {xy(0.0, 0.0)} F{ft:.0f}", f"G1 Z{cz:.3f} F{fz:.0f}"]
+        "G21", "G90"]
+    sz = max(tz, float(safe_z)) if safe_z is not None else tz
+    out += [f"G0 Z{sz:.3f} F{fz:.0f}  ; up to the travel height first", f"G0 {xy(0.0, 0.0)} F{ft:.0f}"]
+    if sz > tz + 1e-6:
+        out.append(f"G1 Z{tz:.3f} F{fz:.0f}")
+    out.append(f"G1 Z{cz:.3f} F{fz:.0f}  ; onto the glass: last, right above the start")
     for seg in p["segments"]:
         if seg["kind"] == "hop":
             out += [f"G1 Z{tz:.3f} F{fz:.0f}", f"G0 {xy(seg['x1'], seg['y1'])} F{ft:.0f}", f"G1 Z{cz:.3f} F{fz:.0f}"]
@@ -288,7 +294,8 @@ class ScrubRunner:
         if self._abort.is_set():
             raise Aborted("stopped between moves")
 
-    def start(self, settings: dict[str, Any], ref: str | None, floor: float | None) -> threading.Thread:
+    def start(self, settings: dict[str, Any], ref: str | None, floor: float | None,
+              safe_z: float | None = None) -> threading.Thread:
         st = merged(settings)
         bad = problems(st, self.machine, ref, floor)
         if bad:
@@ -296,7 +303,7 @@ class ScrubRunner:
         p = plan(st)
         self._abort.clear()
         self.status = ScrubStatus(running=True, rows=p["rows"], total=len(p["segments"]))
-        self.thread = threading.Thread(target=self._run, args=(st, p), daemon=True)
+        self.thread = threading.Thread(target=self._run, args=(st, p, safe_z), daemon=True)
         self.thread.start()
         return self.thread
 
@@ -306,8 +313,10 @@ class ScrubRunner:
     def execute(self, st: dict[str, Any], p: dict[str, Any], check: Callable[[], None],
                 on_move: Callable[[int, int, int], None] | None = None,
                 safe_z: float | None = None) -> None:
-        """Run the plan on the calling thread. With safe_z, Z rises there before
-        any XY travel, which is how a routine arrives holding a swab."""
+        """Run the plan on the calling thread. Z only ever rises before the XY
+        travel to the start (to safe_z if given, else to the travel height, never
+        lower than it already is); lowering to the glass is the very last move
+        before scrubbing, right above the start."""
         pr = self._printer
         sx, sy, cz = float(st["start"]["x"]), float(st["start"]["y"]), float(st["start"]["z"])
         tz = cz + float(st["lift_mm"])
@@ -329,18 +338,17 @@ class ScrubRunner:
         if not all(a in pos.homed for a in "xyz"):
             raise ScrubError("Home X and Y and set Z first.")
         check()
-        if safe_z is not None and pos.z < safe_z - 1e-6:
-            z_to(safe_z, True)
+        travel = max(float(pos.z), tz, float(safe_z) if safe_z is not None else tz)
+        if travel > float(pos.z) + 1e-6:
+            z_to(travel, True)                     # rise only: never down before the XY travel
             check()
-        elif safe_z is None:
-            z_to(tz, True)
-            check()
-        xy(0.0, 0.0, ts)
+        self._lifted = True
+        xy(0.0, 0.0, ts)                           # over the start, still high
         check()
-        if safe_z is not None:
-            z_to(tz, True)
+        if travel > tz + 1e-6:
+            z_to(tz, True)                         # down to just above the glass, right over the start
             check()
-        z_to(cz, False)
+        z_to(cz, False)                            # and onto it: the last move before scrubbing
         cur_row_y, row = 0.0, 1
         for i, seg in enumerate(p["segments"]):
             check()
@@ -358,14 +366,14 @@ class ScrubRunner:
                 on_move(row, i + 1, len(p["segments"]))
         z_to(tz, True)
 
-    def _run(self, st: dict[str, Any], p: dict[str, Any]) -> None:
+    def _run(self, st: dict[str, Any], p: dict[str, Any], safe_z: float | None = None) -> None:
         s = self.status
 
         def mv(row: int, done: int, total: int) -> None:
             s.row, s.done = row, done
 
         try:
-            self.execute(st, p, self._check, mv)
+            self.execute(st, p, self._check, mv, safe_z=safe_z)
             s.finished = True
         except Aborted as exc:
             s.error = str(exc)

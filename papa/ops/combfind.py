@@ -63,7 +63,9 @@ def _pick(runs: list[tuple[int, int]], centre: float, min_len: int) -> tuple[int
 
 def find_comb(rgb: np.ndarray, ppm: float, bounds_mm: tuple[float, float, float, float],
               expect_centre_mm: Any | None = None, max_tilt_deg: float = 4.0,
-              gap_mm: float = 2.5, min_size_mm: float = 4.0) -> dict[str, Any] | None:
+              gap_mm: float = 2.5, min_size_mm: float = 4.0,
+              expect_size_mm: Any | None = None, size_range: tuple[float, float] = (0.55, 1.6),
+              min_fingers: int = 5) -> dict[str, Any] | None:
     """The array in `rgb` (square to the printer, X right, Y up, ppm pixels
     per mm, covering bounds_mm = (x0, y0, x1, y1)).
 
@@ -125,12 +127,27 @@ def find_comb(rgb: np.ndarray, ppm: float, bounds_mm: tuple[float, float, float,
             if s_ <= r1 and e_ >= r0 and (e_ - s_) <= 1.5 * (r1 - r0 + 1):
                 r0, r1 = min(r0, s_), max(r1, e_)
 
-    # fingers: separate dark rows inside the band (a real array has several)
+    # it must look like a comb: several evenly spaced finger rows, copper over a
+    # fair part of the box (not a solid shadow, not a few specks), the size of an array
     band = rot[r0:r1 + 1, c0:c1 + 1].mean(1)
     on = band > 0.5 * float(band.max())
-    fingers = int(np.sum(on[1:] & ~on[:-1]) + (1 if on[0] else 0))
-    if fingers < 3:
+    starts = np.flatnonzero(on[1:] & ~on[:-1]) + 1
+    if on[0]:
+        starts = np.r_[0, starts]
+    fingers = int(len(starts))
+    if fingers < min_fingers:
         return None
+    gaps = np.diff(starts).astype(float)
+    if len(gaps) >= 2 and float(gaps.std() / max(1e-6, gaps.mean())) > 0.35:
+        return None                                    # uneven rows: not fingers
+    fill = float(rot[r0:r1 + 1, c0:c1 + 1].mean())
+    if not 0.2 <= fill <= 0.85:
+        return None
+    sw, sh = (c1 + 1 - c0) / ppm, (r1 + 1 - r0) / ppm
+    if expect_size_mm is not None:
+        ex, ey = (float(v) for v in expect_size_mm)
+        if not (size_range[0] <= sw / ex <= size_range[1] and size_range[0] <= sh / ey <= size_range[1]):
+            return None                                # far from the array's size: something else
 
     # 3. back to mm: corners of the band in the turned picture, unturned
     Mi = cv2.invertAffineTransform(M)
@@ -139,5 +156,5 @@ def find_comb(rgb: np.ndarray, ppm: float, bounds_mm: tuple[float, float, float,
     mm = np.c_[x0 + px[:, 0] / ppm, y1 - px[:, 1] / ppm]
     return {"corners_mm": mm.round(4).tolist(),
             "angle_deg": round(-best_a, 4),     # image y runs down, so a turn on the picture is the mirror one in mm
-            "size_mm": [round((c1 + 1 - c0) / ppm, 3), round((r1 + 1 - r0) / ppm, 3)],
-            "fingers": fingers, "score": round(best_s, 5)}
+            "size_mm": [round(sw, 3), round(sh, 3)],
+            "fingers": fingers, "fill": round(fill, 3), "score": round(best_s, 5)}

@@ -54,3 +54,17 @@ def test_whole_array_found_across_the_bridge_gap(turn):
 def test_nothing_on_bare_glass():
     img = np.full((600, 600, 3), 235, np.uint8)
     assert find_comb(img, PPM, (0, 0, 30, 30)) is None
+
+
+def test_a_long_thin_dark_strip_or_a_few_lines_is_not_an_array():
+    img = np.full((1200, 1200, 3), 235, np.uint8)
+    cv2.rectangle(img, (100, 800), (700, 905), (120, 85, 60), -1)       # a 30 x 5 mm warm strip (a mount edge)
+    assert find_comb(img, PPM, (X0, Y0, X1, Y1), expect_size_mm=(22, 17)) is None
+    img2, _ = picture(fingers=3)                                        # too few fingers
+    assert find_comb(img2, PPM, (X0, Y0, X1, Y1)) is None
+
+
+def test_far_from_the_expected_size_is_refused():
+    img, _ = picture()
+    assert find_comb(img, PPM, (X0, Y0, X1, Y1), expect_size_mm=(22, 17)) is not None
+    assert find_comb(img, PPM, (X0, Y0, X1, Y1), expect_size_mm=(50, 40)) is None
