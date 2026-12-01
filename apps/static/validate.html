@@ -436,6 +436,7 @@
                   <label>step <select id="rgBStep"><option>0.05</option><option selected>0.1</option><option>0.25</option><option>0.5</option><option>1</option></select> mm</label>
                 </div>
                 <p class="muted" style="font-size:12px;margin:4px 0 0">Moves them on every slot (Undo steps back). Arrows are the diagram's directions.</p>
+                <p class="mono" id="rgBMsg" style="font-size:12px;margin:4px 0 0"></p>
               </div>
               <p class="muted mono" id="rgBList" style="font-size:12px;margin:6px 0 0"></p>
             </div>
@@ -2445,14 +2446,22 @@ $('#rgCanvas').addEventListener('pointermove',e=>{const s=rgSlot(RG.sel);if(!s||
 $('#rgCanvas').addEventListener('pointerup',()=>{if(RG.bdrag){const d=RG.bdrag;RG.bdrag=null;if(d.moved)rgBridges(rgSlot(RG.sel).bridges.slice())}RG.drag=null;rgDraw()});
 async function rgBridges(list){const sh=(rgSlot(RG.sel)||{}).bridge_shift_mm;
   if(sh)list=list.map(b=>({...b,cx:+(b.cx-sh[0]).toFixed(3),cy:+(b.cy-sh[1]).toFixed(3)}));   // saved as drawn for all slots
-  try{RG.info=await post('/api/reg/bridges',{slot:RG.sel,bridges:list});rgPaint()}catch(e){say('Bridges: '+(e.message||e),'err');rgLoad(true)}}
+  try{RG.info=await post('/api/reg/bridges',{slot:RG.sel,bridges:list});rgPaint();return true}
+  catch(e){say('Bridges: '+(e.message||e),'err');const m=$('#rgBMsg');if(m){m.textContent='Not saved: '+(e.message||e);m.style.color='#ff6b6b'}rgLoad(true);return false}}
 $('#rgBEdit').onchange=()=>{RG.bsel=null;rgPaint()};
 for(const [q,key] of [['#rgBL','l'],['#rgBW','w']])$(q).addEventListener('change',()=>{const v=+$(q).value;if(!(v>0))return;RG.nb={l:+$('#rgBL').value,w:+$('#rgBW').value};
   const s=rgSlot(RG.sel);if(!s||!RG.bsel)return;const br=s.bridges.map(b=>b.id===RG.bsel?{...b,[key]:v}:b);rgBridges(br)});
-document.addEventListener('click',e=>{const b=e.target.closest('[data-bmove]');if(!b)return;const s=rgSlot(RG.sel);if(!s||!(s.bridges||[]).length)return;
-  const fr=s.frame&&s.frame.original;if(!fr)return;const st=+$('#rgBStep').value||0.1,[dx,dy]=b.dataset.bmove.split(',').map(Number);
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-bmove]');if(!b)return;const m=$('#rgBMsg'),s=rgSlot(RG.sel);
+  const say_=(t,bad)=>{m.textContent=t;m.style.color=bad?'#ff6b6b':'#5ad65a'};
+  if(!s){say_('No slot selected: click a slot in step 2 first.',1);return}
+  if(!(s.bridges||[]).length){say_('There are no bridges to move.',1);return}
+  const fr=s.frame&&s.frame.original;if(!fr){say_('This slot has no origin yet, so there is no frame to move in.',1);return}
+  const st=+$('#rgBStep').value||0.1,[dx,dy]=b.dataset.bmove.split(',').map(Number);
   const d=[dx*st,dy*st],lx=d[0]*fr.ux[0]+d[1]*fr.ux[1],ly=d[0]*fr.uy[0]+d[1]*fr.uy[1];       // printer mm -> the pattern's own mm
-  rgBridges(s.bridges.map(q=>({...q,cx:+(q.cx+lx).toFixed(3),cy:+(q.cy+ly).toFixed(3)})))});
+  const before=s.bridges[0].cx+','+s.bridges[0].cy;
+  const ok=await rgBridges(s.bridges.map(q=>({...q,cx:+(q.cx+lx).toFixed(3),cy:+(q.cy+ly).toFixed(3)})));
+  const n=rgSlot(RG.sel),aft=n&&n.bridges[0]?n.bridges[0].cx+','+n.bridges[0].cy:'?';
+  if(ok)say_(`Moved ${st} mm ${dx>0?'right':dx<0?'left':dy>0?'up':'down'}: B1 ${before} → ${aft} (pattern mm)`);else say_(m.textContent||'Could not move them (see the message on the left).',1)});
 $('#rgB11').onclick=()=>{const s=rgSlot(RG.sel);if(!s||!(s.bridges||[]).length)return;
   if(confirm(`Set all ${s.bridges.length} bridges to 1 × 1 mm (centres stay where they are)? Undo brings the old sizes back.`))rgBridges(s.bridges.map(b=>({...b,l:1,w:1})))};
 $('#rgBDel').onclick=()=>{const s=rgSlot(RG.sel);if(!s||!RG.bsel)return;const br=s.bridges.filter(b=>b.id!==RG.bsel);RG.bsel=null;rgBridges(br)};
