@@ -22,6 +22,14 @@ from typing import Any
 
 import numpy as np
 
+LAST_REASON = ""          # why the last find_comb returned None, for the operator
+
+
+def _no(why: str) -> None:
+    global LAST_REASON
+    LAST_REASON = why
+    return None
+
 
 def copper_dark(rgb: np.ndarray) -> np.ndarray:
     """0..255: how dark and not-blue each pixel is (copper lines on pale glass)."""
@@ -73,6 +81,8 @@ def find_comb(rgb: np.ndarray, ppm: float, bounds_mm: tuple[float, float, float,
     "fingers", "score"} or None. angle is + from +X toward +Y."""
     import cv2
 
+    global LAST_REASON
+    LAST_REASON = ""
     x0, y0, x1, y1 = (float(v) for v in bounds_mm)
     H, W = rgb.shape[:2]
     dark = copper_dark(rgb)
@@ -80,7 +90,7 @@ def find_comb(rgb: np.ndarray, ppm: float, bounds_mm: tuple[float, float, float,
     thr = max(float(thr), 120.0)               # copper lines are dark (grey below ~135); pale tan glass is not
     mask = (dark > thr).astype(np.uint8)
     if mask.mean() < 0.01:
-        return None
+        return _no("no dark copper-coloured area here")
     if expect_centre_mm is not None:
         cu = (float(expect_centre_mm[0]) - x0) * ppm
         cv_ = (y1 - float(expect_centre_mm[1])) * ppm
@@ -110,11 +120,11 @@ def find_comb(rgb: np.ndarray, ppm: float, bounds_mm: tuple[float, float, float,
         fr = rot[:, cols[0]:cols[1] + 1].mean(1)
         rr = _pick(_runs(fr > max(0.12, 0.25 * float(fr.max())), bridge), pc[1], min_len)
         if rr is None:
-            return None
+            return _no("no band of copper rows")
         fc = rot[rr[0]:rr[1] + 1, :].mean(0)
         cc = _pick(_runs(fc > max(0.10, 0.20 * float(fc.max())), bridge), pc[0], min_len)
         if cc is None:
-            return None
+            return _no("no band of copper columns")
         if (rr, cc) == (rows, cols):
             break
         rows, cols = rr, cc
@@ -136,18 +146,18 @@ def find_comb(rgb: np.ndarray, ppm: float, bounds_mm: tuple[float, float, float,
         starts = np.r_[0, starts]
     fingers = int(len(starts))
     if fingers < min_fingers:
-        return None
+        return _no(f"only {fingers} finger rows (needs {min_fingers})")
     gaps = np.diff(starts).astype(float)
     if len(gaps) >= 2 and float(gaps.std() / max(1e-6, gaps.mean())) > 0.35:
-        return None                                    # uneven rows: not fingers
+        return _no("the rows are unevenly spaced, not fingers")
     fill = float(rot[r0:r1 + 1, c0:c1 + 1].mean())
     if not 0.2 <= fill <= 0.85:
-        return None
+        return _no(f"copper covers {fill * 100:.0f} % of the box (an array is 20-85 %)")
     sw, sh = (c1 + 1 - c0) / ppm, (r1 + 1 - r0) / ppm
     if expect_size_mm is not None:
         ex, ey = (float(v) for v in expect_size_mm)
         if not (size_range[0] <= sw / ex <= size_range[1] and size_range[0] <= sh / ey <= size_range[1]):
-            return None                                # far from the array's size: something else
+            return _no(f"found {sw:.1f} x {sh:.1f} mm, too far from the expected size")
 
     # 3. back to mm: corners of the band in the turned picture, unturned
     Mi = cv2.invertAffineTransform(M)

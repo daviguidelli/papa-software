@@ -1517,11 +1517,20 @@ def _align_settings() -> dict:
     return alignmod.merged(hub.cal.raw.get("alignment"))
 
 
+_AXES_CACHE: dict = {}
+
+
 def _camera_axes() -> tuple[corrmod.PrinterAxes | None, str]:
+    key = repr(hub.cal.detection.get("camera_to_machine"))
+    if key in _AXES_CACHE:
+        return _AXES_CACHE[key]
     try:
-        return corrmod.PrinterAxes.from_detection(hub.cal.detection), ""
+        out = (corrmod.PrinterAxes.from_detection(hub.cal.detection), "")
     except corrmod.AxesError as exc:
-        return None, str(exc)
+        out = (None, str(exc))
+    _AXES_CACHE.clear()
+    _AXES_CACHE[key] = out
+    return out
 
 
 def _camera_points() -> dict:
@@ -2130,13 +2139,51 @@ def _master_file() -> Path:
     return STATE_DIR / "master.json"
 
 
+_MASTER_CACHE: dict = {}
+
+
 def _master() -> dict:
+    """The saved state (a fresh copy each call). Read from disk only when the
+    file has changed: many calls per request on the Pi's SD card made every
+    slider move and bridge nudge slow."""
+    import json
+
+    f = _master_file()
+    try:
+        st = f.stat()
+        key = (str(f), st.st_mtime_ns, st.st_size)
+        if _MASTER_CACHE.get("key") != key:
+            _MASTER_CACHE.update(key=key, text=f.read_text())
+        m = json.loads(_MASTER_CACHE["text"])
+    except (OSError, ValueError):
+        return {}
+    if "reg_undo" in m:                     # older saves kept the undo history in here: move it out once
+        stack = m.pop("reg_undo") or []
+        _undo_save((_undo_load() + list(stack))[-REG_UNDO_MAX:])
+        _save_master(m)
+    return m
+
+
+def _undo_file() -> Any:
+    return _master_file().with_name("reg_undo.json")
+
+
+def _undo_load() -> list:
     import json
 
     try:
-        return json.loads(_master_file().read_text())
+        return list(json.loads(_undo_file().read_text()) or [])
     except (OSError, ValueError):
-        return {}
+        return []
+
+
+def _undo_save(stack: list) -> None:
+    import json
+
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = _undo_file().with_suffix(".tmp")
+    tmp.write_text(json.dumps(stack))
+    tmp.replace(_undo_file())
 
 
 def _save_master(m: dict) -> None:
@@ -5268,21 +5315,21 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
     lo, hi = th_mm.min(0) - m_, th_mm.max(0) + m_
     ppm = 20.0
     img = _mm_image(sc, lo[0], lo[1], hi[0], hi[1], ppm)
-    comb, mark = None, None
+    comb, mark, why_not = None, None, "this part of the photo could not be made"
     if img is not None:
         try:
             # the copper sits inside the glass pattern: smaller than it, but not tiny
             comb = combmod.find_comb(img, ppm, (lo[0], lo[1], hi[0], hi[1]), expect_centre_mm=c_mm,
                                      expect_size_mm=regmod.array_extent(w, h, hub.machine.axes),
                                      size_range=(0.35, 1.15))
+            why_not = combmod.LAST_REASON
+        except Exception as exc:                             # noqa: BLE001
+            comb, why_not = None, f"error: {exc}"
+        try:
+            # the red pen mark at the glass corner, near where the slot point is
+            mark = combmod.find_red_mark(img, ppm, (lo[0], lo[1], hi[0], hi[1]), expect_mm=ot, radius_mm=8.0)
         except Exception:                                    # noqa: BLE001
-            comb = None
-        if comb is not None:
-            try:
-                # the red pen mark at the glass corner: where the slot point should be
-                mark = combmod.find_red_mark(img, ppm, (lo[0], lo[1], hi[0], hi[1]), expect_mm=ot, radius_mm=6.0)
-            except Exception:                                # noqa: BLE001
-                mark = None
+            mark = None
     if comb is not None:
         c4 = np.asarray(comb["corners_mm"], float)           # the copper: BL, BR, TR, TL in printer mm
         centre = c4.mean(0)
@@ -5305,6 +5352,11 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
             else:
                 rec["note"] = "red mark not seen: glass placed at the saved point, turned like the copper"
             return rec
+    if img is not None:
+        note = f"copper not recognised here ({why_not or 'nothing like an array'})"
+        if mark is not None:
+            note += "; a red mark was seen near the slot point"
+        return {**tag, "note": note}
     if quad is None:
         th = _mm_to_view(regmod.theoretical_outline(ot, w, h, hub.machine.axes, _reg_ref()), sc)
         if th is None:
@@ -5378,15 +5430,18 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
 
 
 @app.get("/api/reg")
-def reg_info(preview: bool = True) -> dict:
+def reg_info(preview: bool = True, preview_slot: int | None = None) -> dict:
+    """Every slot; the scrub-path previews (the slow part) only for preview_slot
+    when it is given, else for all when preview."""
     sc = hub.align_scan
     plan = _grid_plan()
-    slots = [_reg_slot(c["slot"], sc, c, preview=preview) for c in plan["cells"]]
+    slots = [_reg_slot(c["slot"], sc, c, preview=(c["slot"] == preview_slot) if preview_slot else preview)
+             for c in plan["cells"]]
     return {"photo": {"scan_id": sc.get("scan_id"), "time": sc.get("time")} if sc else None,
             "calibrated": _cam_fit() is not None or _camera_axes()[0] is not None,
             "calibration": "norm points" if _cam_fit() is not None else ("camera points" if _camera_axes()[0] is not None else None),
             "limits": _reg_limits(), "require": _reg_require(), "area": dict(zip(("w", "h"), _reg_area())),
-            "undo": [u.get("label") for u in (_master().get("reg_undo") or [])][-1:],
+            "undo": [u.get("label") for u in _undo_load()][-1:],
             "slots": slots}
 
 
@@ -5504,15 +5559,14 @@ def _reg_snapshot(label: str) -> None:
     st["area"] = copy.deepcopy((hub.cal.raw.get("scrub") or {}).get("area"))
     st["patterns"] = copy.deepcopy((hub.cal.raw.get("alignment") or {}).get("patterns") or {})
     st["label"], st["at"] = label, time.strftime("%H:%M:%S")
-    m["reg_undo"] = ((m.get("reg_undo") or []) + [st])[-REG_UNDO_MAX:]
-    _save_master(m)
+    _undo_save((_undo_load() + [st])[-REG_UNDO_MAX:])
 
 
 @app.post("/api/reg/undo")
 def reg_undo() -> dict:
     """Put back the state from before the last alignment or bridge change."""
     m = _master()
-    stack = list(m.get("reg_undo") or [])
+    stack = _undo_load()
     if not stack:
         raise HTTPException(400, "Nothing to undo.")
     st = stack.pop()
@@ -5521,7 +5575,7 @@ def reg_undo() -> dict:
             m.pop(k, None)
         else:
             m[k] = st[k]
-    m["reg_undo"] = stack
+    _undo_save(stack)
     _save_master(m)
     if (_scrub_settings().get("bridges") or []) != st.get("bridges"):
         _patch_calibration({"scrub": {"bridges": st.get("bridges") or []}})
@@ -5592,7 +5646,7 @@ def reg_bridges(payload: dict) -> dict:
         _patch_calibration({"alignment": raw})
     else:
         _patch_calibration({"scrub": {"bridges": bridges}})
-    return reg_info()
+    return reg_info(preview_slot=int(k) if k else None)
 
 
 @app.post("/api/reg/shared")

@@ -404,7 +404,7 @@
             <div class="row" style="justify-content:space-between;align-items:center"><b id="rgTitle" style="font-size:18px"></b><span id="rgChip" class="mono" style="font-size:12px;padding:3px 8px;border-radius:12px"></span></div>
             <p class="muted" id="rgSrc" style="font-size:12.5px;margin:4px 0 4px"></p>
             <p class="muted" id="rgPat" style="font-size:12.5px;margin:0 0 6px"></p>
-            <div class="row" style="gap:6px;margin-bottom:6px"><button class="sm" id="rgSketch">Sketch in depth ↗</button><button class="sm" id="rgShared" hidden>Use the shared pattern</button></div>
+            <div class="row" style="gap:6px;margin-bottom:6px;flex-wrap:wrap"><button class="sm gold" id="rgMark" title="Then click the red mark on the diagram: the glass corner goes there">Click the red mark</button><button class="sm" id="rgSketch">Sketch in depth ↗</button><button class="sm" id="rgShared" hidden>Use the shared pattern</button></div>
             <div class="rgSl"><div><span>X shift</span><span><input type="number" id="rgNX" step="0.01"> mm</span></div><input type="range" id="rgX" min="-15" max="15" step="0.01"></div>
             <div class="rgSl"><div><span>Y shift</span><span><input type="number" id="rgNY" step="0.01"> mm</span></div><input type="range" id="rgY" min="-15" max="15" step="0.01"></div>
             <div class="rgSl"><div><span>Rotation</span><span><input type="number" id="rgNT" step="0.05"> °</span></div><input type="range" id="rgT" min="-25" max="25" step="0.05"></div>
@@ -2325,7 +2325,7 @@ function rgLine(k){const s=rgSlot(k);if(!s)return '';const m=s.measure;
   return `<span class="mono" style="font-size:11px;color:${rgCol[s.status]||'#aaa'}">${esc(rgWord[s.status]||s.status)}${m?` · ${fmt(m.dx,2)}, ${fmt(m.dy,2)} mm · ${fmt(m.theta_deg,1)}°`:''}</span>`}
 function rgSetSlot(i,s){const j=RG.info.slots.findIndex(x=>x.slot===s.slot);if(j>=0)RG.info.slots[j]=s}
 async function rgLoad(force){if(RG.busy||RG.drag||RG.inSlide||RG.bdrag||RG.qBusy)return;if(!force&&Date.now()-RG.t<4000)return;RG.t=Date.now();
-  try{RG.info=await api('/api/reg')}catch(e){return}
+  try{RG.info=await api('/api/reg?preview_slot='+RG.sel)}catch(e){return}
   rgPaint();rgCropGet();if(typeof g3Paint==='function'&&g3Info)g3Paint()}
 function rgVals(s){const m=s&&s.measure;return m?[m.dx,m.dy,m.theta_deg]:[0,0,0]}
 function rgPaint(){const a=RG.info;if(!a)return;const L=a.limits;
@@ -2423,6 +2423,8 @@ for(const [r,n] of [['#rgX','#rgNX'],['#rgY','#rgNY'],['#rgT','#rgNT']]){
   $(n).addEventListener('change',()=>{$(r).value=$(n).value;rgAdjust([$('#rgNX').value,$('#rgNY').value,$('#rgNT').value],true)})}
 // dragging the dots and the bridges
 $('#rgCanvas').addEventListener('pointerdown',e=>{const s=rgSlot(RG.sel);if(!s||!RG.view)return;const p=rgMM(e),k=RG.view.k,near=(q,px)=>q&&Math.hypot((q[0]-p[0])*k,(q[1]-p[1])*k)<=(px||14);
+  if(RG.markMode){RG.markMode=false;$('#rgMark').classList.remove('pri');$('#rgCanvas').style.cursor='';
+    const o=s.theoretical.origin,[,,th]=rgVals(s);rgAdjust([p[0]-o[0],p[1]-o[1],th],true);say(`Slot ${s.slot}: glass corner set on the red mark`,'ok');return}
   const fr=s.frame&&(s.frame.corrected||s.frame.original);
   if($('#rgBEdit').checked&&fr){const lp=rgToLocal(fr,p);
     const hit=(s.bridges||[]).slice().reverse().find(b=>Math.abs(lp[0]-b.cx)<=b.l/2+.15&&Math.abs(lp[1]-b.cy)<=b.w/2+.15);
@@ -2597,6 +2599,8 @@ $('#ruScrubAll').onclick=()=>{const c=ruConfirmed();ruGo('Scrub',`Scrub slots ${
 $('#ruStop').onclick=()=>run('Stop',async()=>{RU.status=await post('/api/run/stop',{});ruPaintRun()});
 $('#ruStopAfter').onclick=()=>run('Stop after this slot',async()=>{RU.status=await post('/api/run/stop',{after:true});ruPaintRun()});
 // sketch in depth / back to the shared pattern
+$('#rgMark').onclick=()=>{RG.markMode=!RG.markMode;$('#rgMark').classList.toggle('pri',RG.markMode);$('#rgCanvas').style.cursor=RG.markMode?'crosshair':'';
+  if(RG.markMode)say('Click the red mark on the diagram: the glass corner goes there, the turn stays.','ok')};
 $('#rgSketch').onclick=()=>{const s=rgSlot(RG.sel);if(!s||!s.sid)return;window.open('/static/bridge_sketcher.html?substrate='+encodeURIComponent(s.sid),'_blank')};
 $('#rgShared').onclick=()=>{if(confirm(`Slot ${RG.sel} goes back to the shared Scrub tab pattern (its own sketch is removed; Undo brings it back).`))rgDo('Shared pattern',()=>post('/api/reg/shared',{slot:RG.sel}))};
 window.addEventListener('resize',()=>{if(S.mode==='run')ruCamDraw()});
