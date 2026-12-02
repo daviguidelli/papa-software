@@ -74,7 +74,8 @@ def test_floor_outside_limits_is_refused(api):
 def test_z_homing_is_locked_by_default(api, monkeypatch):
     assert api.post("/api/machine/home", json={"axes": "Z"}).status_code == 403
     assert api.post("/api/machine/home", json={}).status_code == 403
-    assert api.post("/api/machine/home", json={"axes": "X Y"}).status_code == 200
+    assert api.post("/api/machine/home", json={"axes": "X Y"}).status_code == 409      # Z unknown: can't lift to 150 first
+    assert api.post("/api/machine/home", json={"axes": "X Y", "z_unknown_ok": True}).status_code == 200
     monkeypatch.setenv("PAPA_ALLOW_Z_HOME", "1")
     assert api.post("/api/machine/home", json={"axes": "Z"}).status_code == 200
 
@@ -95,7 +96,7 @@ def test_servo_lock_writes_calibration_and_survives_reload(api):
 
 def test_load_cell_xy_needs_homing_then_saves(api):
     assert api.post("/api/loadcell/position", json={"capture_xy": True}).status_code == 400
-    api.post("/api/machine/home", json={"axes": "XY"})
+    api.post("/api/machine/home", json={"axes": "XY", "z_unknown_ok": True})
     api.post("/api/machine/jog", json={"dx": 30, "dy": 40, "speed_mm_s": 50})
     r = api.post("/api/loadcell/position", json={"capture_xy": True, "z_safe": 16})
     assert r.status_code == 200
@@ -138,7 +139,7 @@ def test_slide_size_corner_and_trace(api):
     ok = api.post("/api/slide/size", json={"width_mm": 26, "length_mm": 76, "pattern_size_mm": 20})
     assert ok.status_code == 200 and ok.json()["substrate"]["pattern_size_mm"] == 20
     assert api.post("/api/slide/corner", json={"id": 2}).status_code == 400   # not homed
-    api.post("/api/machine/home", json={"axes": "XY"})
+    api.post("/api/machine/home", json={"axes": "XY", "z_unknown_ok": True})
     api.post("/api/machine/jog", json={"dx": 60, "dy": 200, "speed_mm_s": 100})
     s = api.post("/api/slide/corner", json={"id": 2}).json()
     assert s["slot"]["calibrated"] is True
@@ -155,7 +156,7 @@ def test_slide_size_corner_and_trace(api):
 
 
 def test_trace_refuses_a_square_that_leaves_the_machine(api):
-    api.post("/api/machine/home", json={"axes": "XY"})
+    api.post("/api/machine/home", json={"axes": "XY", "z_unknown_ok": True})
     api.post("/api/machine/jog", json={"dx": 340, "dy": 10, "speed_mm_s": 100})
     api.post("/api/slide/corner", json={"id": 1})
     r = api.post("/api/slide/trace", json={"id": 1, "which": "outline"})
@@ -228,7 +229,7 @@ import time as _time
 
 
 def _home(api):
-    api.post("/api/machine/home", json={"axes": "X Y"})
+    api.post("/api/machine/home", json={"axes": "X Y", "z_unknown_ok": True})
     api.server.hub.printer.move(z=100.0)
 
 
@@ -544,7 +545,7 @@ def test_detect_remote_host_down_is_a_502(api, monkeypatch):
 def test_set_z_needs_xy_home_then_makes_z_jogable_and_clears_the_floor(api):
     api.post("/api/guard/floor", json={"z": 12.0})
     assert api.post("/api/machine/set_z", json={"z": 100}).status_code == 400      # XY not homed
-    api.post("/api/machine/home", json={"axes": "X Y"})
+    api.post("/api/machine/home", json={"axes": "X Y", "z_unknown_ok": True})
     r = api.post("/api/machine/set_z", json={"z": 100, "up_mm": 30})
     j = r.json()
     assert r.status_code == 200 and j["z"] == 100 and j["floor"] is None and j["ceiling"] == 130
@@ -556,7 +557,7 @@ def test_set_z_needs_xy_home_then_makes_z_jogable_and_clears_the_floor(api):
 
 
 def test_ceiling_stops_jog_up_and_hold(api):
-    api.post("/api/machine/home", json={"axes": "X Y"})
+    api.post("/api/machine/home", json={"axes": "X Y", "z_unknown_ok": True})
     api.post("/api/machine/set_z", json={"z": 100, "up_mm": 2})
     assert api.post("/api/machine/jog", json={"dz": 1.5}).status_code == 200
     r = api.post("/api/machine/jog", json={"dz": 1.5})
@@ -575,3 +576,19 @@ def test_ceiling_persists_with_the_floor(tmp_path):
     assert g.floor is None
     g2 = Guard(tmp_path / "f.json")
     assert g2.floor is None and g2.ceiling == 130
+
+
+def test_home_xy_lifts_z_to_150_first(api):
+    from apps import server as srv
+    api.post("/api/machine/home", json={"axes": "X Y", "z_unknown_ok": True})
+    api.post("/api/machine/set_z", json={"z": 60.0, "up_mm": 100.0})
+    pr = srv.hub.printer
+    inner = getattr(pr, "_inner", pr)
+    n0 = len(inner.log)
+    r = api.post("/api/machine/home", json={"axes": "X Y"})
+    assert r.status_code == 200, r.text
+    new = [ln for ln in inner.log[n0:] if ln.upper().startswith(("G0", "G1", "G28"))]
+    assert any("Z150" in ln for ln in new)
+    zi = next(i for i, ln in enumerate(new) if "Z150" in ln)
+    hi = next(i for i, ln in enumerate(new) if ln.upper().startswith("G28"))
+    assert zi < hi                                              # up first, then home

@@ -34,7 +34,7 @@ def homed_cell(aligned):
     c = aligned
     mock = c.server.hub.printer._inner
     mock.speed_factor = 0
-    c.post("/api/machine/home", json={"axes": "XY"})
+    c.post("/api/machine/home", json={"axes": "XY", "z_unknown_ok": True})
     c.post("/api/machine/set_z", json={"z": 100.0, "up_mm": 100.0})
     c.post("/api/guard/floor", json={"z": 20.0})
     c.post("/api/machine/move", json={"x": 30, "y": 40, "z": 60, "speed_mm_s": 100})
@@ -294,7 +294,7 @@ def test_grid_rows_can_be_flipped_to_plus_y(homed_cell):
 
 def test_grid_check_without_known_z_asks_then_moves_xy_only(api):
     c = api
-    c.post("/api/machine/home", json={"axes": "XY"})
+    c.post("/api/machine/home", json={"axes": "XY", "z_unknown_ok": True})
     c.post("/api/machine/move", json={"x": 182, "y": 91, "speed_mm_s": 100})
     c.post("/api/slide/corner", json={"id": 1})
     r = c.post("/api/routine3x3/check", json={"slots": [3], "dwell_s": 0})

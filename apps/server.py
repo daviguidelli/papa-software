@@ -710,8 +710,13 @@ def position() -> dict:
     return {"x": p.x, "y": p.y, "z": p.z, "homed": p.homed, "is_homed": p.is_homed}
 
 
+HOME_LIFT_Z = 150.0      # Z rises to this (never lowers) before X and Y home
+
+
 @app.post("/api/machine/home")
 def home(payload: dict | None = None) -> dict:
+    """Home axes. Before X or Y home, Z always rises to HOME_LIFT_Z first (or
+    stays put if already higher), so the toolhead cannot drag across the mounts."""
     hub.require_idle()
     axes = str((payload or {}).get("axes", "")).upper().replace(" ", "")
     if (not axes or "Z" in axes) and not hub.guard.allow_z_home:
@@ -721,6 +726,17 @@ def home(payload: dict | None = None) -> dict:
             "switch and homing config are verified, then start the server with "
             "PAPA_ALLOW_Z_HOME=1.",
         )
+    if not axes or "X" in axes or "Y" in axes:
+        p = hub.printer.position()
+        if "z" in p.homed:
+            target = min(max(float(p.z), HOME_LIFT_Z), float(hub.machine.limits["z"][1]))
+            if target > float(p.z) + 1e-6:
+                hub.printer.move(z=target, speed_mm_s=min(float(hub.machine.speeds.get("z_lift", 10.0)), 10.0))
+        elif "Z" not in axes and axes and not (payload or {}).get("z_unknown_ok"):
+            raise HTTPException(
+                409,
+                f"Z is not known, so it can't rise to {HOME_LIFT_Z:.0f} mm first. Raise the toolhead by hand "
+                "(or set Z in the Z reference panel), then confirm to home X and Y.")
     hub.printer.home(" ".join(axes))
     return position()
 

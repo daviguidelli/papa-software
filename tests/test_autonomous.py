@@ -24,7 +24,7 @@ def moves(client):
 
 @pytest.fixture
 def taught(api):
-    api.post("/api/machine/home", json={"axes": "XY"})
+    api.post("/api/machine/home", json={"axes": "XY", "z_unknown_ok": True})
     api.post("/api/machine/set_z", json={"z": 100.0, "up_mm": 100.0})
     api.post("/api/guard/floor", json={"z": 20.0})
     api.post("/api/machine/move", json={"x": 40, "y": 60, "z": 40, "speed_mm_s": 100})

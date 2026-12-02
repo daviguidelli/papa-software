@@ -1108,7 +1108,9 @@ const padEl=$('#pad');
   b.onclick=()=>{if(!S.hold)jog(v[0]*S.step,v[1]*S.step,0)};bindHold(b,v[0],v[1],0);padEl.appendChild(b)});
 $('#zup').className='jogbtn';$('#zup').onclick=()=>{if(!S.hold)jog(0,0,S.step)};$('#zdn').onclick=()=>{if(!S.hold)jog(0,0,-S.step)};
 bindHold($('#zup'),0,0,1);bindHold($('#zdn'),0,0,-1);paintMode();
-$('#hXY').onclick=()=>{if(confirm('Home X and Y? Clear the toolhead area first.'))run('home XY',async()=>{setPos(await post('/api/machine/home',{axes:'X Y'}))})};
+$('#hXY').onclick=()=>{if(confirm('Home X and Y? Z rises to 150 mm first, then X and Y home.'))run('home XY',async()=>{
+  try{setPos(await post('/api/machine/home',{axes:'X Y'}))}
+  catch(e){if(/Z is not known/.test(e.message||'')&&confirm((e.message||'')+'\n\nIs the toolhead clear? Home X and Y now?'))setPos(await post('/api/machine/home',{axes:'X Y',z_unknown_ok:true}));else throw e}})};
 $('#hZ').onclick=()=>{if(confirm('Home Z? Keep a hand on E-STOP.'))run('home Z',async()=>{setPos(await post('/api/machine/home',{axes:'Z'}))})};
 $('#estop').onclick=async()=>{try{await post('/api/machine/estop');say('Emergency stop sent. Restart firmware (Mainsail) and re-home.','err');log('E-STOP','err')}catch(e){say(String(e.message||e),'err')}};
 
@@ -1570,7 +1572,7 @@ $('#suRun').onclick=()=>{
   if(!confirm('Start up?\n\n1. Home X and Y\n2. Restore Z (the head must have been parked at safe Z when it was turned off)\n3. Home Z on the load cell (needs a swab in the jaws)\n4. Park at safe Z\n\nKeep a hand near E-STOP.'))return;
   run('Start up',async()=>{
     const m=$('#suMsg');m.className='note';
-    m.textContent='Homing X and Y…';setPos(await post('/api/machine/home',{axes:'XY'}));await poll();
+    m.textContent='Lifting Z to 150 mm, then homing X and Y…';setPos(await post('/api/machine/home',{axes:'XY'}));await poll();
     m.textContent='Restoring Z…';
     try{const r=await post('/api/machine/restore_z',{});setPos(r);S.floor=r.floor;S.lastZ=r.last_z}
     catch(e){if(!/already set/i.test(String(e.message||e)))throw e}
