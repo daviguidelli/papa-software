@@ -394,3 +394,26 @@ def test_marks_on_mount_tops_with_one_mount_height(reg):
     # a typed camera height is used as given
     reg.post("/api/run/camera/heights", json={"camera_mm": 500})
     assert reg.get("/api/run/setup").json()["camera"]["camera_height_mm"] == 500
+
+
+def test_calibrate_tab_swabs_bin_xy_only(reg):
+    srv = reg.server
+    pr = srv.hub.printer
+    reg.post("/api/zhome/heights", json={"pickup_mm": 5.0, "bin_mm": 20.0})
+    pr.move(x=40.0, y=60.0, z=pr.position().z)
+    j = reg.post("/api/cal/swab", json={"n": 1, "here": True}).json()
+    assert j["swabs"][0]["xy"] == [40.0, 60.0] and j["swabs"][0]["own"]
+    a = srv._auto_settings()
+    assert a["pickup"]["x"] == 40.0 and a["pickup"]["z"] == srv.zhomemod.absolute(srv._zhome_settings(), "pickup_mm")
+    j = reg.post("/api/cal/swab", json={"n": 7, "x": 52.5, "y": 61.25}).json()
+    assert j["swabs"][6]["xy"] == [52.5, 61.25]
+    from papa.ops import autonomous as automod
+    assert automod.swab_xy(srv._auto_settings(), 6) == (52.5, 61.25)          # what the routine grips
+    j = reg.post("/api/cal/bin", json={"x": 300, "y": 40}).json()
+    assert j["bin"]["xy"] == [300.0, 40.0] and j["bin"]["z"] == srv.zhomemod.absolute(srv._zhome_settings(), "bin_mm")
+    z0 = pr.position().z
+    assert reg.post("/api/cal/goto", json={"kind": "swab", "n": 7}).status_code == 200
+    p = pr.position()
+    assert (p.x, p.y) == pytest.approx((52.5, 61.25)) and p.z >= z0
+    assert reg.post("/api/cal/goto", json={"kind": "bin"}).status_code == 200
+    assert reg.post("/api/cal/swab", json={"n": 25, "x": 1, "y": 1}).status_code == 400

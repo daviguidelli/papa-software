@@ -22,6 +22,7 @@
 </div>
 <div class="modebar"><nav class="modes" id="modes" role="tablist" aria-label="Mode">
   <button class="mode" role="tab" data-mode="run" aria-selected="false">Run</button>
+  <button class="mode" role="tab" data-mode="cal" aria-selected="false">Calibrate</button>
   <button class="mode" role="tab" data-mode="manual" aria-selected="true">Manual test &amp; calibration</button>
   <button class="mode" role="tab" data-mode="auto" aria-selected="false">Autonomous</button>
   <button class="mode" role="tab" data-mode="scrub" aria-selected="false">Scrub</button>
@@ -313,40 +314,7 @@
       <summary style="cursor:pointer;list-style:none"><span class="label" style="margin:0">1 · Setup</span> <span class="muted" style="font-size:12.5px">(once, again only if the camera moves)</span>
         <span id="ruChecks" style="display:inline-flex;gap:10px;margin-left:10px;font-size:12.5px;flex-wrap:wrap"></span></summary>
       <div style="margin-top:12px;display:grid;gap:16px">
-        <div>
-          <b style="font-size:14px">Camera points</b> <span class="muted" id="ruCamSum" style="font-size:12.5px"></span>
-          <ol class="note" style="margin:6px 0 8px 18px;padding:0;line-height:1.6">
-            <li>Click a point on the photo. Scroll to zoom, drag to move the photo.</li>
-            <li><b>Saved slot corner:</b> if you clicked the copper corner your slot points are (Slot points, below), pick that slot and press <b>Pair with slot corner</b> (no jogging). Only use a slot whose substrate hasn't moved since its corner was saved.</li>
-            <li><b>Fixed marks (best):</b> small dots on the mount tops, all the same height. Set the mount height once (below), choose <b>on a mount top</b>, jog the tip exactly over the dot and press <b>Pair with the tip position</b>. Pair at least one mark <b>at glass level</b> too (e.g. your substrate's red mark), so the camera height can be worked out, or type the camera height.</li>
-            <li>Do at least 3, spread across the plate (more is better).</li>
-          </ol>
-          <div id="ruCamView" style="position:relative;height:460px;background:#111;border:1px solid var(--line);border-radius:6px;overflow:hidden;touch-action:none;cursor:crosshair">
-            <canvas id="ruCam" style="display:block;width:100%;height:100%"></canvas>
-            <div style="position:absolute;right:8px;top:8px;display:flex;gap:4px"><button class="sm" id="ruCamFit">Fit</button></div>
-            <p class="muted" id="ruCamEmpty" style="position:absolute;left:12px;top:8px;margin:0">Take a photo (step 2) first.</p>
-          </div>
-          <div class="row" style="gap:10px;margin-top:8px;align-items:center;flex-wrap:wrap">
-            <label class="rgInl">Mount tops are <input type="number" id="ruMountH" step="0.01"> mm above the glass top</label>
-            <label class="rgInl">camera lens <input type="number" id="ruCamH" step="1" placeholder="auto"> mm above the glass</label>
-            <button class="sm" id="ruHSave">Save heights</button>
-            <span class="muted" id="ruHNote" style="font-size:12.5px"></span>
-          </div>
-          <div class="row" style="gap:10px;margin-top:8px;align-items:center;flex-wrap:wrap">
-            <span style="font-size:13px">The mark I clicked is</span>
-            <label class="rgInl"><input type="radio" name="ruLevel" value="mount" checked> on a mount top</label>
-            <label class="rgInl"><input type="radio" name="ruLevel" value="glass"> at glass level (on a substrate)</label>
-          </div>
-          <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
-            <select id="ruPairSlot" title="Which slot's saved corner you clicked"></select>
-            <button class="gold" id="ruPairSlotGo" disabled>Pair with slot corner</button>
-            <button id="ruPair" disabled>Pair with the tip position</button>
-            <button id="ruGoto" disabled title="Lifts, then moves the tip just above the clicked point">Move tip above this point</button>
-            <span class="mono muted" id="ruMark" style="font-size:12.5px">No mark clicked</span>
-            <button class="sm" id="ruCamClear">Delete all points</button>
-          </div>
-          <div id="ruPts" class="mono" style="font-size:12.5px;margin-top:6px"></div>
-        </div>
+        <p class="note" style="margin:0">Camera points and slot points are in the <b>Calibrate</b> tab.</p>
         <div>
           <b style="font-size:14px">Area to wipe</b> <span class="muted" style="font-size:12.5px">the glass substrate, from the red-mark corner (the Scrub tab's size)</span>
           <div class="row" style="gap:10px;margin-top:6px;align-items:center;flex-wrap:wrap">
@@ -362,12 +330,6 @@
             <label class="rgInl"><input type="number" id="ruSlide" step="0.01"> mm</label><button class="sm" id="ruSlideSave">Save</button>
             <span class="muted mono" id="ruSlideAbs" style="font-size:12.5px"></span>
           </div>
-        </div>
-        <div>
-          <b style="font-size:14px">Slot points</b> <span class="muted" style="font-size:12.5px">one corner of each copper array on the printer: the red origin in step 3</span>
-          <div class="row" style="gap:8px;margin-top:6px;align-items:center;flex-wrap:wrap"><span style="font-size:13px">The points are the copper's</span><select id="ruRef"></select><span class="muted" style="font-size:12px">The array runs from this corner toward the opposite one.</span></div>
-          <div id="ruSlotPts" style="display:grid;grid-template-columns:repeat(3,minmax(0,220px));gap:8px;margin-top:8px"></div>
-          <p class="muted" id="ruSlots" style="font-size:12.5px;margin:6px 0 0"></p>
         </div>
       </div>
     </details>
@@ -478,6 +440,69 @@
         <button id="ruStopAfter" hidden>Stop after this slot</button>
       </div>
       <p class="mono" id="ruStatus" style="font-size:12.5px;margin:10px 0 0"></p>
+    </div>
+  </div>
+
+  <!-- ============ CALIBRATE: every XY position ============ -->
+  <div id="modeCal" class="stack" hidden>
+    <div class="card" style="padding:14px">
+      <span class="label" style="margin:0">Calibrate · X and Y only</span>
+      <p class="note" style="margin:6px 0 0">Every place the machine goes, taught in X and Y. Heights come from the Z heights measured on the load cell (Autonomous tab, Z reference): <span class="mono" id="calZ"></span>. <b>Go above</b> always lifts first and never lowers; <b>Tip here</b> saves where the tip is now.</p>
+    </div>
+    <div class="card" style="padding:14px;display:grid;gap:16px">
+      <span class="label" style="margin:0">1 · Camera mapping</span>
+        <div>
+          <b style="font-size:14px">Camera points</b> <span class="muted" id="ruCamSum" style="font-size:12.5px"></span>
+          <ol class="note" style="margin:6px 0 8px 18px;padding:0;line-height:1.6">
+            <li>Click a point on the photo. Scroll to zoom, drag to move the photo.</li>
+            <li><b>Saved slot corner:</b> if you clicked the copper corner your slot points are (Slot points, below), pick that slot and press <b>Pair with slot corner</b> (no jogging). Only use a slot whose substrate hasn't moved since its corner was saved.</li>
+            <li><b>Fixed marks (best):</b> small dots on the mount tops, all the same height. Set the mount height once (below), choose <b>on a mount top</b>, jog the tip exactly over the dot and press <b>Pair with the tip position</b>. Pair at least one mark <b>at glass level</b> too (e.g. your substrate's red mark), so the camera height can be worked out, or type the camera height.</li>
+            <li>Do at least 3, spread across the plate (more is better).</li>
+          </ol>
+          <div id="ruCamView" style="position:relative;height:460px;background:#111;border:1px solid var(--line);border-radius:6px;overflow:hidden;touch-action:none;cursor:crosshair">
+            <canvas id="ruCam" style="display:block;width:100%;height:100%"></canvas>
+            <div style="position:absolute;right:8px;top:8px;display:flex;gap:4px"><button class="sm" id="ruCamFit">Fit</button></div>
+            <p class="muted" id="ruCamEmpty" style="position:absolute;left:12px;top:8px;margin:0">Take a photo (step 2) first.</p>
+          </div>
+          <div class="row" style="gap:10px;margin-top:8px;align-items:center;flex-wrap:wrap">
+            <label class="rgInl">Mount tops are <input type="number" id="ruMountH" step="0.01"> mm above the glass top</label>
+            <label class="rgInl">camera lens <input type="number" id="ruCamH" step="1" placeholder="auto"> mm above the glass</label>
+            <button class="sm" id="ruHSave">Save heights</button>
+            <span class="muted" id="ruHNote" style="font-size:12.5px"></span>
+          </div>
+          <div class="row" style="gap:10px;margin-top:8px;align-items:center;flex-wrap:wrap">
+            <span style="font-size:13px">The mark I clicked is</span>
+            <label class="rgInl"><input type="radio" name="ruLevel" value="mount" checked> on a mount top</label>
+            <label class="rgInl"><input type="radio" name="ruLevel" value="glass"> at glass level (on a substrate)</label>
+          </div>
+          <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
+            <select id="ruPairSlot" title="Which slot's saved corner you clicked"></select>
+            <button class="gold" id="ruPairSlotGo" disabled>Pair with slot corner</button>
+            <button id="ruPair" disabled>Pair with the tip position</button>
+            <button id="ruGoto" disabled title="Lifts, then moves the tip just above the clicked point">Move tip above this point</button>
+            <span class="mono muted" id="ruMark" style="font-size:12.5px">No mark clicked</span>
+            <button class="sm" id="ruCamClear">Delete all points</button>
+          </div>
+          <div id="ruPts" class="mono" style="font-size:12.5px;margin-top:6px"></div>
+        </div>
+    </div>
+    <div class="card" style="padding:14px;display:grid;gap:10px">
+      <span class="label" style="margin:0">2 · Substrates (9)</span>
+        <div>
+          <b style="font-size:14px">Slot points</b> <span class="muted" style="font-size:12.5px">one corner of each copper array on the printer: the red origin in step 3</span>
+          <div class="row" style="gap:8px;margin-top:6px;align-items:center;flex-wrap:wrap"><span style="font-size:13px">The points are the copper's</span><select id="ruRef"></select><span class="muted" style="font-size:12px">The array runs from this corner toward the opposite one.</span></div>
+          <div id="ruSlotPts" style="display:grid;grid-template-columns:repeat(3,minmax(0,220px));gap:8px;margin-top:8px"></div>
+          <p class="muted" id="ruSlots" style="font-size:12.5px;margin:6px 0 0"></p>
+        </div>
+    </div>
+    <div class="card" style="padding:14px">
+      <span class="label" style="margin:0">3 · Swabs (24)</span>
+      <p class="note" style="margin:4px 0 8px">Jog the tip over a swab's centre and press <b>Tip here</b>, or type X and Y. Swab 1 is also the pickup the one-button grip uses. Untaught swabs follow swab 1 + the old step.</p>
+      <div id="calSwabs" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px"></div>
+    </div>
+    <div class="card" style="padding:14px">
+      <span class="label" style="margin:0">4 · Bin</span>
+      <div class="row" id="calBin" style="gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"></div>
     </div>
   </div>
 
@@ -1976,8 +2001,8 @@ $('#f-software').addEventListener('toggle',e=>{if(e.target.open)swLoad()});
 function setMode(m){
   S.mode=m;LS.set('mode',m);
   document.querySelectorAll('.mode').forEach(b=>b.setAttribute('aria-selected',b.dataset.mode===m));
-  $('#modeManual').hidden=m!=='manual';$('#modeAuto').hidden=m!=='auto';$('#modeScrub').hidden=m!=='scrub';$('#modeAlign').hidden=m!=='align';$('#modeRun').hidden=m!=='run';
-  if(m==='auto'||m==='scrub'||m==='align'||m==='run'){if(!['auto','scrub','align','run'].includes(S.tab))prevTab=S.tab;S.tab=m;setWatch(false);camStop();m==='auto'?(loadAuto(),loadR1(),loadR2()):m==='scrub'?loadScrub():m==='run'?ruLoad():(loadAlign(),loadRef(),alCamLoad())}
+  $('#modeManual').hidden=m!=='manual';$('#modeAuto').hidden=m!=='auto';$('#modeScrub').hidden=m!=='scrub';$('#modeAlign').hidden=m!=='align';$('#modeRun').hidden=m!=='run';$('#modeCal').hidden=m!=='cal';
+  if(m==='auto'||m==='scrub'||m==='align'||m==='run'||m==='cal'){if(!['auto','scrub','align','run','cal'].includes(S.tab))prevTab=S.tab;S.tab=m;setWatch(false);camStop();m==='auto'?(loadAuto(),loadR1(),loadR2()):m==='scrub'?loadScrub():m==='run'?ruLoad():m==='cal'?(ruLoad(),calLoad()):(loadAlign(),loadRef(),alCamLoad())}
   else{const t=document.querySelector('.tab[data-tab="'+prevTab+'"]');S.tab='';if(t)t.click()}
 }
 document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>{if(S.mode!==b.dataset.mode)setMode(b.dataset.mode)});
@@ -1985,8 +2010,8 @@ document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>{if(S.mode!==b.datas
 /* ---------- start ---------- */
 setInterval(()=>{if(!S.busy)poll()},1500);
 setInterval(loadDev,15000);
-(async()=>{await Promise.all([poll(),loadDev(),loadCal()]);paintOffset();paint();{const qm=new URLSearchParams(location.search).get('mode');if(['auto','scrub','align','run'].includes(qm))LS.set('mode',qm)}
-  if(['auto','scrub','align','run'].includes(LS.get('mode','run')))setMode(LS.get('mode','run'));else if(S.tab==='cell')setWatch(true)})();
+(async()=>{await Promise.all([poll(),loadDev(),loadCal()]);paintOffset();paint();{const qm=new URLSearchParams(location.search).get('mode');if(['auto','scrub','align','run','cal'].includes(qm))LS.set('mode',qm)}
+  if(['auto','scrub','align','run','cal'].includes(LS.get('mode','run')))setMode(LS.get('mode','run'));else if(S.tab==='cell')setWatch(true)})();
 
 document.getElementById('gsSave').addEventListener('click',async()=>{
   const m=$('#gsMsg');
@@ -2370,7 +2395,7 @@ function rgPaint(){const a=RG.info;if(!a)return;const L=a.limits;
   const ed=$('#rgBEdit').checked,sb=br.find(b=>b.id===RG.bsel);
   $('#rgBHint').hidden=!ed;$('#rgBSize').hidden=!ed;$('#rgBDel').hidden=!(ed&&sb);
   if(ed){const d=sb||RG.nb||{l:1,w:1};if(document.activeElement!==$('#rgBL'))$('#rgBL').value=fmt(d.l,2);if(document.activeElement!==$('#rgBW'))$('#rgBW').value=fmt(d.w,2)}
-  rgDraw();if(typeof RU!=='undefined'&&S.mode==='run'){ruPaintMap();ruPaintRun();ruPhoto()}}
+  rgDraw();if(typeof RU!=='undefined'&&(S.mode==='run'||S.mode==='cal')){ruPaintMap();ruPaintRun();ruPhoto()}}
 // ---- photo crop under the diagram
 async function rgCropGet(){const s=rgSlot(RG.sel),a=RG.info;if(!s||!a||!a.photo||!$('#rgTPhoto').checked)return;
   const key=a.photo.scan_id+'|'+a.photo.time+'|'+s.slot;if(RG.crop[s.slot]&&RG.crop[s.slot].key===key||RG.cropBusy[key])return;RG.cropBusy[key]=1;
@@ -2544,8 +2569,8 @@ async function ruPhoto(){const a=RG.info;$('#ruPhotoInfo').textContent=a&&a.phot
   try{const p=await api('/api/reg/photo');RU.full=p.full;const im=new Image();im.onload=()=>{RU.img=im;ruCamFit()};im.src=p.image}catch(e){}}
 function ruCamSize(){const c=$('#ruCam'),r=$('#ruCamView').getBoundingClientRect(),d=window.devicePixelRatio||1;
   if(c.width!==Math.round(r.width*d)||c.height!==Math.round(r.height*d)){c.width=Math.round(r.width*d);c.height=Math.round(r.height*d)}return{w:r.width,h:r.height,d}}
-function ruCamFit(){const v=ruCamSize();RU.z=Math.min(v.w/RU.full[0],v.h/RU.full[1]);RU.ox=(v.w-RU.full[0]*RU.z)/2;RU.oy=(v.h-RU.full[1]*RU.z)/2;ruCamDraw()}
-function ruCamDraw(){const c=$('#ruCam');if(!c.offsetParent)return;const v=ruCamSize(),x=c.getContext('2d');
+function ruCamFit(){const v=ruCamSize();if(!v.w||!v.h){RU.needFit=true;return}RU.needFit=false;RU.z=Math.min(v.w/RU.full[0],v.h/RU.full[1]);RU.ox=(v.w-RU.full[0]*RU.z)/2;RU.oy=(v.h-RU.full[1]*RU.z)/2;ruCamDraw()}
+function ruCamDraw(){const c=$('#ruCam');if(!c.offsetParent)return;if(RU.img&&(RU.needFit||!(RU.z>0))){const v=ruCamSize();if(v.w&&v.h){RU.needFit=false;RU.z=Math.min(v.w/RU.full[0],v.h/RU.full[1]);RU.ox=(v.w-RU.full[0]*RU.z)/2;RU.oy=(v.h-RU.full[1]*RU.z)/2}}const v=ruCamSize(),x=c.getContext('2d');
   x.setTransform(v.d,0,0,v.d,0,0);x.fillStyle='#111';x.fillRect(0,0,v.w,v.h);
   x.setTransform(v.d*RU.z,0,0,v.d*RU.z,v.d*RU.ox,v.d*RU.oy);if(RU.img)x.drawImage(RU.img,0,0,RU.full[0],RU.full[1]);
   const lw=1/RU.z,cross=(p,col,lab)=>{x.strokeStyle=col;x.lineWidth=2*lw;x.beginPath();x.moveTo(p[0]-12*lw,p[1]);x.lineTo(p[0]+12*lw,p[1]);x.moveTo(p[0],p[1]-12*lw);x.lineTo(p[0],p[1]+12*lw);x.stroke();
@@ -2555,7 +2580,7 @@ function ruCamDraw(){const c=$('#ruCam');if(!c.offsetParent)return;const v=ruCam
   if(RU.tip){x.strokeStyle='#3cc8e6';x.lineWidth=2*lw;x.beginPath();x.arc(RU.tip[0],RU.tip[1],14*lw,0,7);x.stroke();
     x.beginPath();x.moveTo(RU.tip[0]-22*lw,RU.tip[1]);x.lineTo(RU.tip[0]+22*lw,RU.tip[1]);x.moveTo(RU.tip[0],RU.tip[1]-22*lw);x.lineTo(RU.tip[0],RU.tip[1]+22*lw);x.stroke();
     x.font=`bold ${14*lw}px sans-serif`;x.fillStyle='#3cc8e6';x.fillText('tip (where the software thinks it is)',RU.tip[0]+16*lw,RU.tip[1]+28*lw)}}
-async function ruTip(){if(S.mode==='run'&&$('#ruSetup').open&&RU.img){try{const j=await api('/api/run/tip');const t=j.px;
+async function ruTip(){if($('#ruCamView').offsetParent&&RU.img){try{const j=await api('/api/run/tip');const t=j.px;
   if(JSON.stringify(t)!==JSON.stringify(RU.tip)){RU.tip=t;ruCamDraw()}}catch(e){}}setTimeout(ruTip,1000)}
 ruTip();
 $('#ruGoto').onclick=async()=>{if(!RU.mark)return;
@@ -2625,7 +2650,29 @@ $('#rgMark').onclick=()=>{RG.markMode=!RG.markMode;$('#rgMark').classList.toggle
   if(RG.markMode)say('Click the red mark on the diagram: the glass corner goes there, the turn stays.','ok')};
 $('#rgSketch').onclick=()=>{const s=rgSlot(RG.sel);if(!s||!s.sid)return;window.open('/static/bridge_sketcher.html?substrate='+encodeURIComponent(s.sid),'_blank')};
 $('#rgShared').onclick=()=>{if(confirm(`Slot ${RG.sel} goes back to the shared Scrub tab pattern (its own sketch is removed; Undo brings it back).`))rgDo('Shared pattern',()=>post('/api/reg/shared',{slot:RG.sel}))};
-window.addEventListener('resize',()=>{if(S.mode==='run')ruCamDraw()});
+window.addEventListener('resize',()=>{if(S.mode==='run'||S.mode==='cal')ruCamDraw()});
+
+// ======== Calibrate tab: swabs and bin (XY only) ========
+var CAL={info:null};
+async function calLoad(){try{CAL.info=await api('/api/cal')}catch(e){return}calPaint()}
+function calPaint(){const a=CAL.info;if(!a)return;const ha=a.heights_abs||{},f=v=>v==null?'not set':'Z '+fmt(v,2);
+  $('#calZ').textContent=`pickup ${f(ha.pickup_mm)} · bin ${f(ha.bin_mm)} · slide ${f(ha.slide_mm)} · safe ${f(ha.safe_mm)}`;
+  const box=$('#calSwabs');if(!box.contains(document.activeElement))box.innerHTML=a.swabs.map(w=>`<div style="border:1px solid var(--line);padding:6px;border-radius:4px;${w.own?'':'opacity:.75'}">
+    <div class="row" style="justify-content:space-between"><b>Swab ${w.n}</b><span class="muted" style="font-size:10.5px">${w.own?'taught':(w.xy?'from step':'not set')}</span></div>
+    <div class="row" style="gap:3px;margin-top:4px;font-size:11.5px;align-items:center">X<input type="number" step="0.01" data-swx="${w.n}" value="${w.xy?w.xy[0]:''}" style="width:64px">Y<input type="number" step="0.01" data-swy="${w.n}" value="${w.xy?w.xy[1]:''}" style="width:64px"></div>
+    <div class="row" style="gap:3px;margin-top:4px;flex-wrap:wrap"><button class="sm" data-swsave="${w.n}">Save</button><button class="sm" data-swhere="${w.n}">Tip here</button><button class="sm" data-swgo="${w.n}">Go above</button></div></div>`).join('');
+  const b=a.bin||{};$('#calBin').innerHTML=`<span style="font-size:13px">X</span><input type="number" step="0.01" id="calBX" value="${b.xy?b.xy[0]:''}" style="width:90px"><span style="font-size:13px">Y</span><input type="number" step="0.01" id="calBY" value="${b.xy?b.xy[1]:''}" style="width:90px">
+    <button class="sm" id="calBSave">Save</button><button class="sm" id="calBHere">Tip here</button><button class="sm" id="calBGo">Go above</button><span class="muted" style="font-size:12.5px">${b.xy?'':'not set'}</span>`}
+async function calGo(kind,n){if(!confirm(`Lift, then move above ${kind}${n?' '+n:''}? Nothing goes down.`))return;
+  run(`Above ${kind}${n?' '+n:''}`,async()=>{try{await post('/api/cal/goto',{kind,n})}
+    catch(e){if(/Z is not known/.test(e.message||'')&&confirm((e.message||'')+'\n\nMove X and Y only?'))await post('/api/cal/goto',{kind,n,z_unknown_ok:true});else throw e}})}
+document.addEventListener('click',e=>{const t=e.target;let b;
+  if((b=t.closest('[data-swsave]'))){const n=+b.dataset.swsave;run(`Swab ${n} saved`,async()=>{CAL.info=await post('/api/cal/swab',{n,x:+$(`[data-swx="${n}"]`).value,y:+$(`[data-swy="${n}"]`).value});document.activeElement.blur();calPaint()})}
+  else if((b=t.closest('[data-swhere]'))){const n=+b.dataset.swhere;if(confirm(`Save the tip's X and Y as swab ${n}?`))run(`Swab ${n} saved`,async()=>{CAL.info=await post('/api/cal/swab',{n,here:true});calPaint()})}
+  else if((b=t.closest('[data-swgo]')))calGo('swab',+b.dataset.swgo);
+  else if(t.closest('#calBSave'))run('Bin saved',async()=>{CAL.info=await post('/api/cal/bin',{x:+$('#calBX').value,y:+$('#calBY').value});calPaint()});
+  else if(t.closest('#calBHere')){if(confirm("Save the tip's X and Y as the bin?"))run('Bin saved',async()=>{CAL.info=await post('/api/cal/bin',{here:true});calPaint()})}
+  else if(t.closest('#calBGo'))calGo('bin',0)});
 </script>
 </body>
 </html>

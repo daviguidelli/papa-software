@@ -28,10 +28,25 @@ DEFAULTS: dict[str, Any] = {
     "z_speed_mm_s": 8.0,
     "skip_rise_xy_mm": 2.0,  # no rise to safe Z when already this close to the target in XY
     "pickup_step": {"x": 0.0, "y": 0.0},  # mm between neighbouring swabs; routine 2 grips swab n at pickup + n steps
+    "swabs": [],             # taught XY of each swab position ([{"x", "y"} or None] x 24); Z is the pickup's
     "refs": {},              # which Z reference each taught Z was saved under
 }
 
 TARGETS = ("pickup", "bin", "safe_z")
+SWAB_COUNT = 24
+
+
+def swab_xy(settings: dict[str, Any], n: int) -> tuple[float, float] | None:
+    """X, Y of swab position n (0-based): its own taught XY when there is one,
+    else the pickup plus n steps (the older way), else None."""
+    sw = settings.get("swabs") or []
+    if 0 <= n < len(sw) and sw[n]:
+        return float(sw[n]["x"]), float(sw[n]["y"])
+    p = settings.get("pickup")
+    if not p:
+        return None
+    st = settings.get("pickup_step") or {"x": 0.0, "y": 0.0}
+    return float(p["x"]) + n * float(st.get("x", 0.0)), float(p["y"]) + n * float(st.get("y", 0.0))
 
 
 class AutoError(RuntimeError):

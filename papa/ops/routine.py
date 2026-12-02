@@ -140,8 +140,8 @@ class Routine2Runner(RoutineRunner):
 
         def grip_at(n: int) -> list[tuple[str, Callable[[], None]]]:
             t = dict(auto_st["pickup"])
-            t["x"] = float(t["x"]) + n * float(step.get("x", 0.0))
-            t["y"] = float(t["y"]) + n * float(step.get("y", 0.0))
+            xy = automod.swab_xy(auto_st, n)                 # its own taught XY, else pickup + n steps
+            t["x"], t["y"] = xy
             if not self.machine.in_limits(t["x"], t["y"], t["z"]):
                 raise RoutineError(f"Swab {n + 1} would be outside the machine limits.")
             return self.auto.grip_steps({**auto_st, "pickup": t})

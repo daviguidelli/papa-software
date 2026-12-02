@@ -6058,6 +6058,132 @@ def run_tip() -> dict:
     return {"px": None if q is None else q[0].round(1).tolist(), "mm": [round(p.x, 3), round(p.y, 3)]}
 
 
+# ---------- Calibrate tab: every XY position in one place ----------
+
+def _go_above(x: float, y: float, payload: dict | None = None) -> dict:
+    """Lift (never lower) to the travel height, then move X and Y."""
+    p = hub.printer.position()
+    if not all(a in p.homed for a in "xy"):
+        raise HTTPException(400, "Home X and Y first.")
+    z = None
+    if "z" in p.homed:
+        tz = _travel_z()
+        z = max(p.z, tz) if tz is not None else p.z
+        z = min(z, float(hub.machine.limits["z"][1]))
+    elif not (payload or {}).get("z_unknown_ok"):
+        raise HTTPException(409, "Z is not known: raise it by hand so the tip is clear, then confirm to move X and Y only.")
+    if not hub.machine.in_limits(x, y, z if z is not None else hub.machine.limits["z"][1]):
+        raise HTTPException(400, f"X {x:.2f} Y {y:.2f} is outside the machine limits.")
+    if z is not None and p.z < z - 1e-6:
+        hub.printer.move(z=z, speed_mm_s=min(float(hub.machine.speeds.get("z_lift", 10.0)), 10.0))
+    hub.printer.move(x=x, y=y, speed_mm_s=30.0)
+    return {"x": round(x, 3), "y": round(y, 3), "z": z}
+
+
+def _tip_xy() -> tuple[float, float]:
+    p = hub.printer.position()
+    if not all(a in p.homed for a in "xy"):
+        raise HTTPException(400, "Home X and Y first.")
+    return round(float(p.x), 3), round(float(p.y), 3)
+
+
+def _cal_info() -> dict:
+    a = _auto_settings()
+    zs = _zhome_settings()
+    sw = list(a.get("swabs") or [])
+    swabs = []
+    for n in range(automod.SWAB_COUNT):
+        own = sw[n] if n < len(sw) else None
+        xy = automod.swab_xy(a, n)
+        swabs.append({"n": n + 1, "xy": [round(xy[0], 3), round(xy[1], 3)] if xy else None, "own": bool(own)})
+    b = a.get("bin")
+    heights = {k: zhomemod.absolute(zs, k) for k in ("pickup_mm", "bin_mm", "slide_mm", "safe_mm")}
+    return {"swabs": swabs, "bin": {"xy": [b["x"], b["y"]] if b else None, "z": b.get("z") if b else None},
+            "pickup_z": (a.get("pickup") or {}).get("z"), "heights_abs": heights,
+            "heights_rel": {k: zs.get(k) for k in ("pickup_mm", "bin_mm", "slide_mm", "safe_mm")}}
+
+
+@app.get("/api/cal")
+def cal_info() -> dict:
+    return _cal_info()
+
+
+@app.post("/api/cal/swab")
+def cal_swab(payload: dict) -> dict:
+    """Swab position n (1-24): {n, here: true} or {n, x, y} or {n, clear: true}.
+    XY only; its Z is the pickup height from the load cell. Swab 1 is also the
+    pickup the one-button grip uses."""
+    hub.require_idle()
+    n = int(payload.get("n") or 0)
+    if not 1 <= n <= automod.SWAB_COUNT:
+        raise HTTPException(400, f"swab 1-{automod.SWAB_COUNT}")
+    a = _auto_settings()
+    sw = list(a.get("swabs") or [])
+    sw += [None] * (automod.SWAB_COUNT - len(sw))
+    if payload.get("clear"):
+        sw[n - 1] = None
+    else:
+        if payload.get("here"):
+            x, y = _tip_xy()
+        else:
+            try:
+                x, y = round(float(payload["x"]), 3), round(float(payload["y"]), 3)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise HTTPException(400, "x and y in mm, or here: true") from exc
+        if not hub.machine.in_limits(x, y, hub.machine.limits["z"][1]):
+            raise HTTPException(400, f"X {x} Y {y} is outside the machine limits")
+        sw[n - 1] = {"x": x, "y": y}
+    upd: dict[str, Any] = {"swabs": sw}
+    if n == 1 and sw[0]:
+        z = zhomemod.absolute(_zhome_settings(), "pickup_mm")
+        if z is None:
+            z = (a.get("pickup") or {}).get("z")
+        upd["pickup"] = {"x": sw[0]["x"], "y": sw[0]["y"], "z": z}
+    _patch_calibration({"autonomous": upd})
+    return _cal_info()
+
+
+@app.post("/api/cal/bin")
+def cal_bin(payload: dict) -> dict:
+    """The bin's XY: {here: true} or {x, y}. Its Z is the bin height from the load cell."""
+    hub.require_idle()
+    if payload.get("here"):
+        x, y = _tip_xy()
+    else:
+        try:
+            x, y = round(float(payload["x"]), 3), round(float(payload["y"]), 3)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(400, "x and y in mm, or here: true") from exc
+    if not hub.machine.in_limits(x, y, hub.machine.limits["z"][1]):
+        raise HTTPException(400, f"X {x} Y {y} is outside the machine limits")
+    a = _auto_settings()
+    z = zhomemod.absolute(_zhome_settings(), "bin_mm")
+    if z is None:
+        z = (a.get("bin") or {}).get("z")
+    _patch_calibration({"autonomous": {"bin": {"x": x, "y": y, "z": z}}})
+    return _cal_info()
+
+
+@app.post("/api/cal/goto")
+def cal_goto(payload: dict) -> dict:
+    """Lift, then go above a taught position: {kind: swab|bin|slot, n}."""
+    hub.require_idle()
+    kind, n = payload.get("kind"), int(payload.get("n") or 0)
+    if kind == "swab":
+        xy = automod.swab_xy(_auto_settings(), n - 1)
+    elif kind == "bin":
+        b = _auto_settings().get("bin")
+        xy = (float(b["x"]), float(b["y"])) if b else None
+    elif kind == "slot":
+        cell = next((c for c in _grid_plan()["cells"] if c["slot"] == n), None)
+        xy = tuple(cell["corner"]) if cell and cell["corner"] is not None else None
+    else:
+        raise HTTPException(400, "kind is swab, bin or slot")
+    if xy is None:
+        raise HTTPException(400, f"{kind} {n or ''} has no XY yet".replace("  ", " "))
+    return _go_above(float(xy[0]), float(xy[1]), payload)
+
+
 @app.post("/api/run/goto-slot")
 def run_goto_slot(payload: dict) -> dict:
     """Lift (never lower), then move X and Y to slot k's saved point, to see
