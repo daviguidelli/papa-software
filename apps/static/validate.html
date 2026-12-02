@@ -318,13 +318,24 @@
           <ol class="note" style="margin:6px 0 8px 18px;padding:0;line-height:1.6">
             <li>Click a point on the photo. Scroll to zoom, drag to move the photo.</li>
             <li><b>Saved slot corner:</b> if you clicked the copper corner your slot points are (Slot points, below), pick that slot and press <b>Pair with slot corner</b> (no jogging). Only use a slot whose substrate hasn't moved since its corner was saved.</li>
-            <li><b>Any other mark:</b> jog the tip exactly over it and press <b>Pair with the tip position</b>.</li>
+            <li><b>Fixed marks (best):</b> small dots on the mount tops, all the same height. Set the mount height once (below), choose <b>on a mount top</b>, jog the tip exactly over the dot and press <b>Pair with the tip position</b>. Pair at least one mark <b>at glass level</b> too (e.g. your substrate's red mark), so the camera height can be worked out, or type the camera height.</li>
             <li>Do at least 3, spread across the plate (more is better).</li>
           </ol>
           <div id="ruCamView" style="position:relative;height:460px;background:#111;border:1px solid var(--line);border-radius:6px;overflow:hidden;touch-action:none;cursor:crosshair">
             <canvas id="ruCam" style="display:block;width:100%;height:100%"></canvas>
             <div style="position:absolute;right:8px;top:8px;display:flex;gap:4px"><button class="sm" id="ruCamFit">Fit</button></div>
             <p class="muted" id="ruCamEmpty" style="position:absolute;left:12px;top:8px;margin:0">Take a photo (step 2) first.</p>
+          </div>
+          <div class="row" style="gap:10px;margin-top:8px;align-items:center;flex-wrap:wrap">
+            <label class="rgInl">Mount tops are <input type="number" id="ruMountH" step="0.01"> mm above the glass top</label>
+            <label class="rgInl">camera lens <input type="number" id="ruCamH" step="1" placeholder="auto"> mm above the glass</label>
+            <button class="sm" id="ruHSave">Save heights</button>
+            <span class="muted" id="ruHNote" style="font-size:12.5px"></span>
+          </div>
+          <div class="row" style="gap:10px;margin-top:8px;align-items:center;flex-wrap:wrap">
+            <span style="font-size:13px">The mark I clicked is</span>
+            <label class="rgInl"><input type="radio" name="ruLevel" value="mount" checked> on a mount top</label>
+            <label class="rgInl"><input type="radio" name="ruLevel" value="glass"> at glass level (on a substrate)</label>
           </div>
           <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
             <select id="ruPairSlot" title="Which slot's saved corner you clicked"></select>
@@ -2503,7 +2514,10 @@ function ruPaintSetup(){const s=RU.setup;if(!s)return;const c=s.camera;
   if(!RU.openedOnce){RU.openedOnce=true;$('#ruSetup').open=!(c.ok&&s.slide.mm!=null&&s.slots.set===s.slots.of)}
   $('#ruCamSum').textContent=c.via==='old norm-point fit'?'· using an older fit from the slot corners; pairing new points replaces it'
     :c.points?`· ${c.points} points`+(c.worst_mm!=null?`, they disagree by up to ${fmt(c.worst_mm,2)} mm`:'')+(c.photo_right?` · photo right = printer ${c.photo_right}, photo down = printer ${c.photo_down}`:''):'· none yet';
-  $('#ruPts').innerHTML=c.list.map(p=>`<span style="display:inline-flex;gap:6px;align-items:center;margin:0 12px 4px 0">#${p.i+1} X ${fmt(p.mm[0],2)} Y ${fmt(p.mm[1],2)}${p.err_mm!=null?` · ${fmt(p.err_mm,2)} mm`:''} <button class="sm" data-rudel="${p.i}" title="Delete this point">×</button></span>`).join('')
+  {const hh=c.heights||{};if(document.activeElement!==$('#ruMountH'))$('#ruMountH').value=hh.mount_mm==null?'':hh.mount_mm;
+   if(document.activeElement!==$('#ruCamH'))$('#ruCamH').value=hh.camera_mm==null?'':hh.camera_mm;
+   $('#ruHNote').textContent=(c.camera_height_mm?`camera ${hh.camera_mm?'set to':'worked out as'} ${fmt(c.camera_height_mm,0)} mm above the glass`:'')+(c.height_note?(c.camera_height_mm?' · ':'')+c.height_note:'')}
+  $('#ruPts').innerHTML=c.list.map(p=>`<span style="display:inline-flex;gap:6px;align-items:center;margin:0 12px 4px 0">#${p.i+1} X ${fmt(p.mm[0],2)} Y ${fmt(p.mm[1],2)}${p.level==='mount'?' · mount top':p.level==='glass'?' · glass':p.h_mm!=null?` · ${fmt(p.h_mm,1)} mm up`:''}${p.err_mm!=null?` · off ${fmt(p.err_mm,2)} mm`:''} <button class="sm" data-rudel="${p.i}" title="Delete this point">×</button></span>`).join('')
     +(c.worst_mm!=null&&c.worst_mm>0.3?`<div class="note" style="color:#e0a030;margin-top:6px">The points don't agree with each other by up to ${fmt(c.worst_mm,2)} mm. Each paired point is still placed exactly where you saved it, but in between the photo can be off by about that much. Usual causes: marks at different heights (glass vs. mount top vs. aluminium plate: the camera sees higher things bigger and shifted), a click not exactly on the mark (zoom in), or points bunched together. Best: pair copper corners on substrates in far-apart slots (e.g. 1, 3, 7, 9), all at glass height, and delete the off ones (×).</div>`:'');
   for(const [q,v] of [['#ruW',s.array.w],['#ruH',s.array.h]])if(document.activeElement!==$(q))$(q).value=v;
   const m=s.array.measured;$('#ruMeas').textContent=m?`copper found: about ${fmt(m[0],2)} × ${fmt(m[1],2)} mm`:'';$('#ruUseMeas').hidden=true;
@@ -2556,7 +2570,8 @@ $('#ruCamView').addEventListener('pointermove',e=>{if(!RU.pan)return;const dx=e.
   if(RU.pan.moved){RU.ox=RU.pan.ox+dx;RU.oy=RU.pan.oy+dy;ruCamDraw()}});
 $('#ruCamView').addEventListener('pointerup',e=>{const p=RU.pan;RU.pan=null;if(!p||p.moved||!RU.img)return;const r=$('#ruCamView').getBoundingClientRect();
   RU.mark=[(e.clientX-r.left-RU.ox)/RU.z,(e.clientY-r.top-RU.oy)/RU.z];$('#ruMark').textContent=`Point at ${fmt(RU.mark[0],0)}, ${fmt(RU.mark[1],0)} px`;$('#ruPair').disabled=false;$('#ruGoto').disabled=!(RU.setup&&RU.setup.camera.ok);$('#ruPairSlotGo').disabled=!$('#ruPairSlot').value;ruCamDraw()});
-$('#ruPair').onclick=()=>run('Camera point paired',async()=>{RU.setup=await post('/api/run/camera/pair',{x:RU.mark[0],y:RU.mark[1]});RU.mark=null;$('#ruPair').disabled=$('#ruPairSlotGo').disabled=true;$('#ruMark').textContent='Paired. Click the next mark.';RG.crop={};RG.view=null;ruPaintSetup();rgLoad(true)});
+$('#ruPair').onclick=()=>run('Camera point paired',async()=>{const lv=(document.querySelector('input[name=ruLevel]:checked')||{}).value||'mount';
+  RU.setup=await post('/api/run/camera/pair',{x:RU.mark[0],y:RU.mark[1],level:lv});RU.mark=null;$('#ruPair').disabled=$('#ruPairSlotGo').disabled=true;$('#ruMark').textContent='Paired. Click the next mark.';RG.crop={};RG.view=null;ruPaintSetup();rgLoad(true)});
 $('#ruPairSlotGo').onclick=()=>{const k=+$('#ruPairSlot').value;run(`Paired with slot ${k}'s corner`,async()=>{RU.setup=await post('/api/run/camera/pair',{x:RU.mark[0],y:RU.mark[1],slot:k});RU.mark=null;$('#ruPair').disabled=$('#ruPairSlotGo').disabled=true;$('#ruMark').textContent='Paired. Click the next corner.';RG.crop={};RG.view=null;ruPaintSetup();rgLoad(true)})};
 $('#ruPts').onclick=e=>{const b=e.target.closest('[data-rudel]');if(!b)return;run('Point deleted',async()=>{RU.setup=await post('/api/run/camera/delete',{index:+b.dataset.rudel});RG.crop={};RG.view=null;ruPaintSetup();rgLoad(true)})};
 $('#ruCamClear').onclick=()=>{if(confirm('Delete every camera point?'))run('Camera points cleared',async()=>{RU.setup=await post('/api/run/camera/delete',{all:true});RG.crop={};RG.view=null;ruPaintSetup();rgLoad(true)})};
@@ -2570,6 +2585,7 @@ $('#ruSlotPts').onclick=e=>{const sv=e.target.closest('[data-spsave]'),hr=e.targ
     run(`Slot ${k} point saved`,async()=>{await post('/api/routine3x3/slot-corner',{slot:k,x,y});document.activeElement.blur();RU.setup=await api('/api/run/setup');ruPaintSetup();rgLoad(true)})}
   if(hr){const k=+hr.dataset.sphere;if(!confirm(`Save the tip's X and Y now as slot ${k}'s array corner?`))return;
     run(`Slot ${k} point saved`,async()=>{await post('/api/routine3x3/slot-corner',{slot:k,here:true});RU.setup=await api('/api/run/setup');ruPaintSetup();rgLoad(true)})}};
+$('#ruHSave').onclick=()=>run('Heights saved',async()=>{RU.setup=await post('/api/run/camera/heights',{mount_mm:$('#ruMountH').value===''?null:+$('#ruMountH').value,camera_mm:$('#ruCamH').value===''?null:+$('#ruCamH').value});RG.crop={};RG.view=null;ruPaintSetup();rgLoad(true)});
 $('#ruArrSave').onclick=()=>run('Array size saved',async()=>{RU.setup=await post('/api/run/array',{w:+$('#ruW').value,h:+$('#ruH').value});RG.crop={};RG.view=null;ruPaintSetup();rgLoad(true)});
 $('#ruUseMeas').onclick=()=>{const m=RU.setup.array.measured;$('#ruW').value=m[0];$('#ruH').value=m[1];$('#ruArrSave').click()};
 $('#ruSlideSave').onclick=()=>run('Slide height saved',async()=>{await post('/api/zhome/heights',{slide_mm:+$('#ruSlide').value});RU.setup=await api('/api/run/setup');ruPaintSetup()});

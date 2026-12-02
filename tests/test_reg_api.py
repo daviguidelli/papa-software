@@ -331,3 +331,66 @@ def test_go_above_a_slots_saved_point_lifts_first(reg):
     assert r.status_code == 200, r.text
     p = pr.position()
     assert [p.x, p.y] == pytest.approx(list(NORMS[7]), abs=0.01) and p.z >= 45.0
+
+
+def test_camera_points_at_any_height_are_brought_to_glass_level(reg):
+    """Marks on mount tops, the plate, the glass... paired at their own heights:
+    the camera height is worked out from them and the glass is placed exactly."""
+    srv = reg.server
+    gz = srv._glass_z()
+    if gz is None:
+        reg.post("/api/zhome/heights", json={"slide_mm": -10.0})
+        gz = srv._glass_z()
+    assert gz is not None
+    sc = srv.hub.align_scan
+    vw = srv._view_image(sc)
+    c = srv._view_to_mm([[vw.shape[1] / 2, vw.shape[0] / 2]], sc)[0]          # under the camera
+    H = 400.0
+    marks = [((150, 120), 4.0), ((250, 120), 12.0), ((150, 220), 4.0), ((250, 220), 0.0), ((200, 170), 9.0), ((170, 200), 12.0)]
+    shots = []
+    for p, h in marks:
+        p = np.array(p, float)
+        seen = c + (p - c) * H / (H - h)                                        # where the camera sees it
+        shots.append((p, h, px(reg, seen)))
+    check = [px(reg, q) for q in ((180, 140), (230, 205))]                      # glass-level points
+    reg.post("/api/align/camera/delete", json={"all": True})
+    for p, h, (x, y) in shots:
+        srv.hub.printer.move(x=float(p[0]), y=float(p[1]), z=gz + h)
+        r = reg.post("/api/run/camera/pair", json={"x": x, "y": y})
+        assert r.status_code == 200, r.text
+    cam = reg.get("/api/run/setup").json()["camera"]
+    assert cam["camera_height_mm"] == pytest.approx(H, rel=0.05)
+    got = srv._view_to_mm(check, srv.hub.align_scan)
+    assert got == pytest.approx(np.array([(180, 140), (230, 205)], float), abs=0.1)
+
+
+def test_marks_on_mount_tops_with_one_mount_height(reg):
+    """Fixed dots on the mount tops (one height for all) plus one mark at glass level."""
+    srv = reg.server
+    if srv._glass_z() is None:
+        reg.post("/api/zhome/heights", json={"slide_mm": -10.0})
+    sc = srv.hub.align_scan
+    vw = srv._view_image(sc)
+    c = srv._view_to_mm([[vw.shape[1] / 2, vw.shape[0] / 2]], sc)[0]
+    H, M = 350.0, 7.5
+    marks = [((150, 120), "mount"), ((250, 120), "mount"), ((150, 220), "mount"), ((250, 220), "mount"), ((205, 175), "glass")]
+    shots = []
+    for p, lv in marks:
+        p = np.array(p, float)
+        h = M if lv == "mount" else 0.0
+        shots.append((p, lv, px(reg, c + (p - c) * H / (H - h))))
+    check = [px(reg, q) for q in ((180, 140), (230, 205))]
+    reg.post("/api/align/camera/delete", json={"all": True})
+    assert reg.post("/api/run/camera/heights", json={"mount_mm": M}).status_code == 200
+    gz = srv._glass_z()
+    for p, lv, (x, y) in shots:
+        srv.hub.printer.move(x=float(p[0]), y=float(p[1]), z=gz + 20.0)        # the tip Z does not matter here
+        assert reg.post("/api/run/camera/pair", json={"x": x, "y": y, "level": lv}).status_code == 200
+    cam = reg.get("/api/run/setup").json()["camera"]
+    assert cam["heights"]["mount_mm"] == M and cam["camera_height_mm"] == pytest.approx(H, rel=0.15)
+    assert [p["level"] for p in cam["list"]] == ["mount"] * 4 + ["glass"]
+    got = srv._view_to_mm(check, srv.hub.align_scan)
+    assert got == pytest.approx(np.array([(180, 140), (230, 205)], float), abs=0.1)
+    # a typed camera height is used as given
+    reg.post("/api/run/camera/heights", json={"camera_mm": 500})
+    assert reg.get("/api/run/setup").json()["camera"]["camera_height_mm"] == 500

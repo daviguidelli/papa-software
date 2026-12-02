@@ -1536,22 +1536,144 @@ def _align_settings() -> dict:
 _AXES_CACHE: dict = {}
 
 
-def _camera_axes() -> tuple[corrmod.PrinterAxes | None, str]:
-    key = repr(hub.cal.detection.get("camera_to_machine"))
-    if key in _AXES_CACHE:
-        return _AXES_CACHE[key]
+def _glass_z() -> float | None:
+    """The tip's Z where it meets the glass (the slide height), the level every
+    camera point is corrected to."""
     try:
-        out = (corrmod.PrinterAxes.from_detection(hub.cal.detection), "")
+        z = zhomemod.absolute(_zhome_settings(), "slide_mm")
+        return float(z) if z is not None else None
+    except Exception:                                        # noqa: BLE001
+        return None
+
+
+def _glass_fit(pts: dict) -> dict:
+    """Camera points at any height, brought down to glass level.
+
+    A mark h mm above the glass is seen where a glass-level point further from
+    the spot right under the camera (the nadir c) would be: p' = c + (p - c) *
+    H / (H - h), H the camera's height above the glass. Each point's h comes
+    from the tip's Z when it was paired; H and c are worked out from the
+    points themselves (the H that fits them best), so nothing has to be
+    measured. Marks all at one height (or no Z) are used as they are."""
+    import numpy as np
+
+    px, mm = pts["points_px"], np.asarray(pts["points_mm"], float).reshape(-1, 2)
+    zs = list(pts.get("points_z") or [])
+    lv = list(pts.get("points_level") or [])
+    gz = _glass_z()
+    hs_ = _camera_heights()
+    size = tuple(pts["photo_size"])
+    out = {"mm": mm, "heights": [None] * len(mm), "camera_height_mm": None, "note": ""}
+    if len(px) < 2:
+        return out
+    h = []
+    for i in range(len(mm)):
+        L = lv[i] if i < len(lv) else None
+        if L == "mount":
+            if hs_.get("mount_mm") is None:
+                out["note"] = "set the mount top height (Setup > Camera points) to use marks on the mounts"
+                return out
+            h.append(float(hs_["mount_mm"]))
+        elif L == "glass":
+            h.append(0.0)
+        elif i < len(zs) and zs[i] is not None and gz is not None:
+            h.append(float(zs[i]) - gz)                        # from the tip's Z when it was paired
+        else:
+            h.append(0.0)                                      # older points: taken as glass level
+    h = np.asarray(h, float)
+    out["heights"] = [round(float(v), 2) for v in h]
+    if float(np.abs(h).max()) < 0.2:
+        return out                                             # all at glass level: nothing to correct
+    if hs_.get("camera_mm"):
+        H = float(hs_["camera_mm"])
+        c = mm.mean(0)
+        corr = corrmod.get_correction(size)
+        plate, centre = corr.to_plate(px), corr.to_plate([[size[0] / 2.0, size[1] / 2.0]])
+        adj = mm
+        for _ in range(4):
+            adj = c + (mm - c) * (H / (H - h))[:, None]
+            try:
+                c = corrmod.PrinterAxes(plate, adj).plate_to_mm(centre)[0]
+            except corrmod.AxesError:
+                break
+        out["mm"], out["camera_height_mm"] = adj, round(H, 1)
+        return out
+    if float(np.ptp(h)) < 1.0:
+        out["note"] = ("all marks are at one height, so the camera height can't be worked out: pair one mark "
+                       "at glass height (e.g. your substrate's red mark), or type the camera height")
+        return out
+    corr = corrmod.get_correction(size)
+    plate = corr.to_plate(px)
+    centre = corr.to_plate([[size[0] / 2.0, size[1] / 2.0]])
+
+    def fit(H: float) -> tuple[float, Any]:
+        c = mm.mean(0)
+        adj = mm
+        ax = None
+        for _ in range(4):
+            adj = c + (mm - c) * (H / (H - h))[:, None]
+            try:
+                ax = corrmod.PrinterAxes(plate, adj)
+            except corrmod.AxesError:
+                return 1e9, adj
+            c = ax.plate_to_mm(centre)[0]
+        res = ax.plate_to_mm(plate) - adj
+        return float(np.sqrt((res ** 2).sum(1).mean())), adj
+    grid = np.geomspace(max(60.0, float(h.max()) + 20.0), 3000.0, 80)
+    errs = [fit(H)[0] for H in grid]
+    i = int(np.argmin(errs))
+    lo_, hi_ = grid[max(0, i - 1)], grid[min(len(grid) - 1, i + 1)]
+    for _ in range(30):                                        # golden-section refine
+        a_ = hi_ - (hi_ - lo_) * 0.618
+        b_ = lo_ + (hi_ - lo_) * 0.618
+        if fit(a_)[0] < fit(b_)[0]:
+            hi_ = b_
+        else:
+            lo_ = a_
+    H = (lo_ + hi_) / 2.0
+    out["mm"] = fit(H)[1]
+    out["camera_height_mm"] = round(float(H), 1)
+    return out
+
+
+def _camera_heights() -> dict:
+    """mount_mm: how far the mount tops (where fixed marks are) sit above the
+    glass top; camera_mm: the camera lens above the glass (optional: worked out
+    from the points when there are marks at two heights)."""
+    h = dict(hub.cal.raw.get("camera_heights") or {})
+    return {"mount_mm": h.get("mount_mm"), "camera_mm": h.get("camera_mm")}
+
+
+def _camera_axes() -> tuple[corrmod.PrinterAxes | None, str]:
+    key = repr((hub.cal.detection.get("camera_to_machine"), _glass_z(), _camera_heights()))
+    if key in _AXES_CACHE:
+        return _AXES_CACHE[key]["axes"]
+    pts = _camera_points()
+    g = _glass_fit(pts)
+    try:
+        size = tuple(pts["photo_size"])
+        if not corrmod.supported(size):
+            raise corrmod.AxesError(f"camera points were taken on a {size[0]} x {size[1]} frame, "
+                                    "which has no lens calibration")
+        plate = corrmod.get_correction(size).to_plate(pts["points_px"]) if pts["points_px"] else []
+        out = (corrmod.PrinterAxes(plate, g["mm"]), "")
     except corrmod.AxesError as exc:
         out = (None, str(exc))
     _AXES_CACHE.clear()
-    _AXES_CACHE[key] = out
+    _AXES_CACHE[key] = {"axes": out, "glass": g}
     return out
+
+
+def _camera_glass() -> dict:
+    """The glass-level points and the worked-out camera height (see _glass_fit)."""
+    _camera_axes()
+    return next(iter(_AXES_CACHE.values()))["glass"]
 
 
 def _camera_points() -> dict:
     m = dict(hub.cal.detection.get("camera_to_machine") or {})
     return {"points_px": list(m.get("points_px") or []), "points_mm": list(m.get("points_mm") or []),
+            "points_z": list(m.get("points_z") or []), "points_level": list(m.get("points_level") or []),
             "photo_size": list(m.get("photo_size") or corrmod.GUI_PHOTO_SIZE)}
 
 
@@ -3780,8 +3902,13 @@ def align_teach(payload: dict) -> dict:
     if pts["points_px"] and list(pts["photo_size"]) != size:
         raise HTTPException(400, f"the saved points were clicked on {pts['photo_size'][0]} x "
                                  f"{pts['photo_size'][1]} frames; clear them to change size")
+    zs = pts["points_z"] if len(pts["points_z"]) == len(pts["points_mm"]) else [None] * len(pts["points_mm"])
     pts["points_px"].append([round(px[0], 2), round(px[1], 2)])
     pts["points_mm"].append([round(p.x, 3), round(p.y, 3)])
+    pts["points_z"] = zs + [round(float(p.z), 3) if "z" in p.homed else None]     # the tip's Z, for the record
+    lvs = pts["points_level"] if len(pts["points_level"]) == len(zs) else [None] * len(zs)
+    lv_ = payload.get("level")
+    pts["points_level"] = lvs + [lv_ if lv_ in ("mount", "glass", "tip") else "tip"]
     pts["photo_size"] = size
     _patch_calibration({"detection": {"camera_to_machine": pts}})
     return _align_info()
@@ -3792,13 +3919,17 @@ def align_teach_delete(payload: dict) -> dict:
     hub.require_idle()
     pts = _camera_points()
     if payload.get("all"):
-        pts["points_px"], pts["points_mm"] = [], []
+        pts["points_px"], pts["points_mm"], pts["points_z"], pts["points_level"] = [], [], [], []
     else:
         i = int(payload.get("index", -1))
         if not 0 <= i < len(pts["points_px"]):
             raise HTTPException(400, "no such camera point")
         del pts["points_px"][i]
         del pts["points_mm"][i]
+        if i < len(pts["points_z"]):
+            del pts["points_z"][i]
+        if i < len(pts["points_level"]):
+            del pts["points_level"][i]
     _patch_calibration({"detection": {"camera_to_machine": pts}})
     return _align_info()
 
@@ -4799,7 +4930,7 @@ def _cam_resid() -> Any:
     import numpy as np
 
     pts = _camera_points()
-    key = repr((pts.get("points_px"), pts.get("points_mm"), pts.get("photo_size")))
+    key = repr((pts.get("points_px"), pts.get("points_mm"), pts.get("points_z"), pts.get("photo_size"), _glass_z()))
     if key in _RESID_CACHE:
         return _RESID_CACHE[key]
     axes_fit, _ = _camera_axes()
@@ -4807,7 +4938,7 @@ def _cam_resid() -> Any:
     if axes_fit is not None and len(pts.get("points_px") or []) >= 3:
         c = corrmod.get_correction(tuple(pts["photo_size"]))
         fit = axes_fit.plate_to_mm(c.to_plate(pts["points_px"]))
-        true = np.asarray(pts["points_mm"], float)
+        true = np.asarray(_camera_glass()["mm"], float)
         out = (true, true - fit)
     _RESID_CACHE.clear()
     _RESID_CACHE[key] = out
@@ -5751,6 +5882,9 @@ def _run_setup() -> dict:
     rep = axes_fit.report() if axes_fit is not None else {}
     errs = rep.get("errors_mm") or []
     cam["worst_mm"] = round(max(errs), 3) if errs else None
+    g_ = _camera_glass()
+    cam["camera_height_mm"], cam["height_note"] = g_.get("camera_height_mm"), g_.get("note")
+    cam["heights"] = _camera_heights()
     if axes_fit is not None:
         c0 = corrmod.get_correction(tuple(pts["photo_size"]))
         o = axes_fit.plate_to_mm(c0.corrected_to_plate(np.array([[1000.0, 1000.0], [1100.0, 1000.0], [1000.0, 1100.0]])))
@@ -5763,7 +5897,10 @@ def _run_setup() -> dict:
         v = None
         if sc is not None and list(pts.get("photo_size") or []) == list(sc["rgb"].shape[1::-1]):
             v = corrmod.get_correction(tuple(pts["photo_size"])).to_corrected([p])[0].round(1).tolist()
-        cam["list"].append({"i": i, "view_px": v, "mm": m, "err_mm": errs[i] if i < len(errs) else None})
+        hs = g_.get("heights") or []
+        lv = pts.get("points_level") or []
+        cam["list"].append({"i": i, "view_px": v, "mm": m, "err_mm": errs[i] if i < len(errs) else None,
+                            "h_mm": hs[i] if i < len(hs) else None, "level": lv[i] if i < len(lv) else None})
     w, h = _reg_area()
     measured = []
     m_ = _master()
@@ -5818,15 +5955,45 @@ def run_camera_pair(payload: dict) -> dict:
             raise HTTPException(400, f"the saved points were clicked on {pts['photo_size'][0]} x "
                                      f"{pts['photo_size'][1]} frames; delete them to change size")
         orig = corrmod.get_correction(size).to_original([px])[0].tolist()
+        zs = pts["points_z"] if len(pts["points_z"]) == len(pts["points_mm"]) else [None] * len(pts["points_mm"])
         pts["points_px"].append([round(orig[0], 2), round(orig[1], 2)])
         pts["points_mm"].append([round(float(cell["corner"][0]), 3), round(float(cell["corner"][1]), 3)])
+        pts["points_z"] = zs + [_glass_z()]                      # a slot corner is on the glass
+        lvs = pts["points_level"] if len(pts["points_level"]) == len(zs) else [None] * len(zs)
+        pts["points_level"] = lvs + ["glass"]
         pts["photo_size"] = size
         _patch_calibration({"detection": {"camera_to_machine": pts}})
     else:
-        align_teach({"px": px, "view": "corrected", "image_size": [W, H]})
+        align_teach({"px": px, "view": "corrected", "image_size": [W, H], "level": payload.get("level")})
     if hub.align_scan:
         _render_scan(hub.align_scan)
         reg_detect({})                                 # find the arrays again with the new calibration
+    return _run_setup()
+
+
+@app.post("/api/run/camera/heights")
+def run_camera_heights(payload: dict) -> dict:
+    """{mount_mm, camera_mm}: mount tops above the glass, camera lens above the
+    glass (either may be null; camera_mm null = work it out from the points)."""
+    cur = _camera_heights()
+    for k in ("mount_mm", "camera_mm"):
+        if k in payload:
+            v = payload[k]
+            if v in (None, ""):
+                cur[k] = None
+            else:
+                try:
+                    cur[k] = round(float(v), 3)
+                except (TypeError, ValueError) as exc:
+                    raise HTTPException(400, f"{k} must be a number in mm") from exc
+    if cur["camera_mm"] is not None and not 30.0 <= cur["camera_mm"] <= 3000.0:
+        raise HTTPException(400, "the camera height should be 30 to 3000 mm above the glass")
+    if cur["mount_mm"] is not None and abs(cur["mount_mm"]) > 100.0:
+        raise HTTPException(400, "the mount height should be within 100 mm of the glass")
+    _patch_calibration({"camera_heights": cur})
+    if hub.align_scan:
+        _render_scan(hub.align_scan)
+        reg_detect({})
     return _run_setup()
 
 
