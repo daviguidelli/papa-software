@@ -398,6 +398,7 @@
               </div>
               <button class="sm danger" id="rgBDel" style="margin-top:6px" hidden>Delete selected bridge</button>
               <button class="sm" id="rgB11" style="margin-top:6px">Make every bridge 1 × 1 mm</button>
+              <button class="sm" id="rgBCentre" style="margin-top:6px" title="Put the bridges back down the middle of the array">Centre the bridges</button>
               <div style="margin-top:10px">
                 <span style="font-size:13px">Move all bridges together</span>
                 <div class="row" style="gap:10px;align-items:center;margin-top:6px;flex-wrap:wrap">
@@ -451,6 +452,15 @@
     </div>
     <div class="card" style="padding:14px;display:grid;gap:16px">
       <span class="label" style="margin:0">1 · Camera mapping</span>
+      <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="primary" id="calShot">Take photo</button>
+        <button id="calLiveBtn">Live view</button>
+        <span class="muted" id="calShotInfo" style="font-size:12.5px"></span>
+      </div>
+      <div id="calLiveBox" hidden style="border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#111">
+        <img id="calLive" alt="Live camera" style="display:block;width:100%">
+        <p class="muted" style="font-size:12px;margin:4px 8px">Live, straightened. Watch the tip while you jog; click marks on the photo below (take a new photo whenever things move).</p>
+      </div>
         <div>
           <b style="font-size:14px">Camera points</b> <span class="muted" id="ruCamSum" style="font-size:12.5px"></span>
           <ol class="note" style="margin:6px 0 8px 18px;padding:0;line-height:1.6">
@@ -462,7 +472,7 @@
           <div id="ruCamView" style="position:relative;height:460px;background:#111;border:1px solid var(--line);border-radius:6px;overflow:hidden;touch-action:none;cursor:crosshair">
             <canvas id="ruCam" style="display:block;width:100%;height:100%"></canvas>
             <div style="position:absolute;right:8px;top:8px;display:flex;gap:4px"><button class="sm" id="ruCamFit">Fit</button></div>
-            <p class="muted" id="ruCamEmpty" style="position:absolute;left:12px;top:8px;margin:0">Take a photo (step 2) first.</p>
+            <p class="muted" id="ruCamEmpty" style="position:absolute;left:12px;top:8px;margin:0">Press Take photo first.</p>
           </div>
           <div class="row" style="gap:10px;margin-top:8px;align-items:center;flex-wrap:wrap">
             <label class="rgInl">Mount tops are <input type="number" id="ruMountH" step="0.01"> mm above the glass top</label>
@@ -2001,7 +2011,7 @@ $('#f-software').addEventListener('toggle',e=>{if(e.target.open)swLoad()});
 function setMode(m){
   S.mode=m;LS.set('mode',m);
   document.querySelectorAll('.mode').forEach(b=>b.setAttribute('aria-selected',b.dataset.mode===m));
-  $('#modeManual').hidden=m!=='manual';$('#modeAuto').hidden=m!=='auto';$('#modeScrub').hidden=m!=='scrub';$('#modeAlign').hidden=m!=='align';$('#modeRun').hidden=m!=='run';$('#modeCal').hidden=m!=='cal';
+  $('#modeManual').hidden=m!=='manual';$('#modeAuto').hidden=m!=='auto';$('#modeScrub').hidden=m!=='scrub';$('#modeAlign').hidden=m!=='align';$('#modeRun').hidden=m!=='run';$('#modeCal').hidden=m!=='cal';if(m!=='cal'&&typeof calLiveStop==='function')calLiveStop();
   if(m==='auto'||m==='scrub'||m==='align'||m==='run'||m==='cal'){if(!['auto','scrub','align','run','cal'].includes(S.tab))prevTab=S.tab;S.tab=m;setWatch(false);camStop();m==='auto'?(loadAuto(),loadR1(),loadR2()):m==='scrub'?loadScrub():m==='run'?ruLoad():m==='cal'?(ruLoad(),calLoad()):(loadAlign(),loadRef(),alCamLoad())}
   else{const t=document.querySelector('.tab[data-tab="'+prevTab+'"]');S.tab='';if(t)t.click()}
 }
@@ -2504,6 +2514,9 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-bmov
   if(ok)say_(`Moved ${st} mm ${dx>0?'right':dx<0?'left':dy>0?'up':'down'}: B1 ${before} → ${aft} (pattern mm)`);else say_(m.textContent||'Could not move them (see the message on the left).',1)});
 $('#rgB11').onclick=()=>{const s=rgSlot(RG.sel);if(!s||!(s.bridges||[]).length)return;
   if(confirm(`Set all ${s.bridges.length} bridges to 1 × 1 mm (centres stay where they are)? Undo brings the old sizes back.`))rgBridges(s.bridges.map(b=>({...b,l:1,w:1})))};
+$('#rgBCentre').onclick=async()=>{const s=rgSlot(RG.sel),m=$('#rgBMsg');if(!s||!(s.bridges||[]).length)return;
+  try{RG.info=await post('/api/reg/bridges',{slot:RG.sel,bridges:s.bridges,centre:true});rgPaint();if(m){m.textContent='Bridges centred on the array.';m.style.color='#5ad65a'}}
+  catch(e){say('Bridges: '+(e.message||e),'err')}};
 $('#rgBDel').onclick=()=>{const s=rgSlot(RG.sel);if(!s||!RG.bsel)return;const br=s.bridges.filter(b=>b.id!==RG.bsel);RG.bsel=null;rgBridges(br)};
 // slot choice (pills here, Align buttons on the grid tiles)
 document.addEventListener('click',e=>{const b=e.target.closest('[data-rgsel]');if(!b)return;RG.sel=+b.dataset.rgsel;RG.bsel=null;RG.view=null;rgPaint();rgCropGet();
@@ -2673,6 +2686,18 @@ document.addEventListener('click',e=>{const t=e.target;let b;
   else if(t.closest('#calBSave'))run('Bin saved',async()=>{CAL.info=await post('/api/cal/bin',{x:+$('#calBX').value,y:+$('#calBY').value});calPaint()});
   else if(t.closest('#calBHere')){if(confirm("Save the tip's X and Y as the bin?"))run('Bin saved',async()=>{CAL.info=await post('/api/cal/bin',{here:true});calPaint()})}
   else if(t.closest('#calBGo'))calGo('bin',0)});
+
+// Calibrate tab: take a photo here, and a live view to watch the tip
+var CALLIVE=false;
+function calLiveStop(){CALLIVE=false;const i=$('#calLive');if(i)i.removeAttribute('src');if($('#calLiveBox'))$('#calLiveBox').hidden=true;if($('#calLiveBtn'))$('#calLiveBtn').textContent='Live view'}
+$('#calLiveBtn').onclick=()=>{if(CALLIVE){calLiveStop();return}CALLIVE=true;$('#calLiveBox').hidden=false;$('#calLiveBtn').textContent='Stop live view';
+  $('#calLive').src=`/api/camera/stream?width=1280&fps=8&corrected=1&t=${Date.now()}`;
+  $('#calLive').onerror=()=>{say('Live view could not start (is another live view open in another tab?)','err');calLiveStop()}};
+$('#calShot').onclick=()=>{const wasLive=CALLIVE;calLiveStop();
+  run('Photo taken',async()=>{$('#calShotInfo').textContent='Taking the photo…';await post('/api/align/scan',{});
+    try{await post('/api/reg/detect',{})}catch(e){}
+    RU.photoKey=null;RG.crop={};RU.mark=null;await ruLoad();$('#calShotInfo').textContent='Photo '+((RG.info&&RG.info.photo)||{}).time;
+    if(wasLive)$('#calLiveBtn').click()})};
 </script>
 </body>
 </html>

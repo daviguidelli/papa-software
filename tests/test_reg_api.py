@@ -312,15 +312,33 @@ def test_bridges_move_onto_the_copper_found(reg):
     sc = srv.hub.align_scan
     ot = np.array(NORMS[9])
     S0 = np.array([ot[0], ot[1] + H])                     # pattern (0, 0): lowest X, highest Y of the glass
-    c = S0 + [3.0 + 0.5, -(2.0 + 0.3)]                    # bridge B1 is at (3, 2): copper centre a bit off
+    c = S0 + [W / 2 + 0.5, -(H / 2 + 0.3)]                # the bridge sits in the middle: copper centre a bit off
     cu = np.array([c + [-2, -1.5], c + [2, -1.5], c + [2, 1.5], c + [-2, 1.5]])
     rec = {"scan": sc.get("scan_id"), "time": sc.get("time"), "bl": px(reg, ot),
            "tr": px(reg, ot + [W, H]), "corners4": [px(reg, p) for p in cu], "confidence": 1.0}
     srv._reg_save("slot_auto", 9, rec)
     s = slot(reg, 9)
     assert s["bridge_shift_mm"] == pytest.approx([0.5, 0.3], abs=0.02)
-    assert s["bridges"][0]["cx"] == pytest.approx(3.5, abs=0.02) and s["bridges"][0]["cy"] == pytest.approx(2.3, abs=0.02)
-    assert s["bridges_original"][0]["cx"] == 3
+    assert s["bridges"][0]["cx"] == pytest.approx(W / 2 + 0.5, abs=0.02)
+    assert s["bridges"][0]["cy"] == pytest.approx(H / 2 + 0.3, abs=0.02)
+    assert s["bridges_original"][0]["cx"] == W / 2
+
+
+def test_bridges_sit_in_the_middle_of_the_array_and_keep_a_nudge(reg):
+    """However the bridges were drawn, the group sits centred on the array; a move
+    with the arrows is kept as a nudge from the middle, and Centre clears it."""
+    srv = reg.server
+    srv._patch_calibration({"scrub": {"bridges": [{"id": 1, "cx": 1.0, "cy": 1.0, "l": 1, "w": 1},
+                                                  {"id": 2, "cx": 1.0, "cy": 3.0, "l": 1, "w": 1}]}})
+    br = srv._slot_settings(9)["bridges"]
+    assert srv._bridges_mid(br) == pytest.approx((W / 2, H / 2))
+    moved = [{**b, "cx": b["cx"] + 0.5} for b in br]
+    assert reg.post("/api/reg/bridges", json={"slot": 9, "bridges": moved}).status_code == 200
+    assert srv._bridges_mid(srv._slot_settings(9)["bridges"]) == pytest.approx((W / 2 + 0.5, H / 2))
+    assert reg.post("/api/reg/bridges", json={"slot": 9, "bridges": moved, "centre": True}).status_code == 200
+    assert srv._bridges_mid(srv._slot_settings(9)["bridges"]) == pytest.approx((W / 2, H / 2))
+    assert reg.post("/api/reg/undo").status_code == 200
+    assert srv._bridges_mid(srv._slot_settings(9)["bridges"]) == pytest.approx((W / 2 + 0.5, H / 2))
 
 
 def test_go_above_a_slots_saved_point_lifts_first(reg):

@@ -5246,7 +5246,40 @@ def _slot_settings(k: int | None) -> dict:
         st["bridges"] = [{**b, "cx": round(float(b["cx"]) * sx, 3), "cy": round(float(b["cy"]) * sy, 3),
                           "l": round(float(b["l"]) * sx, 3), "w": round(float(b["w"]) * sy, 3)}
                          for b in own.get("bridges") or []]
+    st["bridges"] = _centred_bridges(st, k)
     return st
+
+
+def _nudge_key(k: int | None) -> str:
+    return f"S{int(k)}" if k and _slot_pattern(int(k)) else "shared"
+
+
+def _bridge_nudge(k: int | None) -> list[float]:
+    """The operator's move of slot k's bridges away from the array's centre (mm)."""
+    v = ((hub.cal.raw.get("alignment") or {}).get("bridge_nudge") or {}).get(_nudge_key(k))
+    try:
+        return [float(v[0]), float(v[1])]
+    except (TypeError, ValueError, IndexError):
+        return [0.0, 0.0]
+
+
+def _bridges_mid(bridges: list) -> tuple[float, float]:
+    xs = [float(b["cx"]) + s_ * float(b["l"]) / 2 for b in bridges for s_ in (-1, 1)]
+    ys = [float(b["cy"]) + s_ * float(b["w"]) / 2 for b in bridges for s_ in (-1, 1)]
+    return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+
+
+def _centred_bridges(st: dict, k: int | None) -> list:
+    """The bridges, as one group, centred on the middle of the array (the
+    bridges always sit down the middle), plus the operator's nudge."""
+    br = st.get("bridges") or []
+    if not br:
+        return br
+    a = scrubmod.merged(st)["area"]
+    mx, my = _bridges_mid(br)
+    n = _bridge_nudge(k)
+    dx, dy = float(a["w"]) / 2 + n[0] - mx, float(a["h"]) / 2 + n[1] - my
+    return [{**b, "cx": round(float(b["cx"]) + dx, 3), "cy": round(float(b["cy"]) + dy, 3)} for b in br]
 
 
 def _shifted_bridges(settings: dict, shift: Any) -> dict:
@@ -5282,8 +5315,9 @@ def _bridge_shift(k: int, auto: dict | None, sc: dict | None, ot: Any, oa: Any, 
     ux = np.asarray(to_machine(axes, S0[0], S0[1], 1.0, 0.0)) - S0
     uy = np.asarray(to_machine(axes, S0[0], S0[1], 0.0, 1.0)) - S0
     lx, ly = float((p - S0) @ ux), float((p - S0) @ uy)
-    ncx = float(np.mean([b["cx"] for b in br]))
-    ncy = float(np.mean([b["cy"] for b in br]))
+    nud = _bridge_nudge(k)                     # the operator's nudge stays on top of the copper's middle
+    ncx, ncy = _bridges_mid(br)
+    ncx, ncy = ncx - nud[0], ncy - nud[1]
     d = [round(lx - ncx, 3), round(ly - ncy, 3)]
     return d if np.hypot(*d) <= 4.0 else None
 
@@ -5705,6 +5739,7 @@ def _reg_snapshot(label: str) -> None:
     st["bridges"] = copy.deepcopy(_scrub_settings().get("bridges") or [])
     st["area"] = copy.deepcopy((hub.cal.raw.get("scrub") or {}).get("area"))
     st["patterns"] = copy.deepcopy((hub.cal.raw.get("alignment") or {}).get("patterns") or {})
+    st["bridge_nudge"] = copy.deepcopy((hub.cal.raw.get("alignment") or {}).get("bridge_nudge") or {})
     st["label"], st["at"] = label, time.strftime("%H:%M:%S")
     _undo_save((_undo_load() + [st])[-REG_UNDO_MAX:])
 
@@ -5731,6 +5766,10 @@ def reg_undo() -> dict:
     if "patterns" in st and ((hub.cal.raw.get("alignment") or {}).get("patterns") or {}) != st["patterns"]:
         raw = dict(hub.cal.raw.get("alignment") or {})
         raw["patterns"] = st["patterns"]
+        _patch_calibration({"alignment": raw})
+    if "bridge_nudge" in st and ((hub.cal.raw.get("alignment") or {}).get("bridge_nudge") or {}) != st["bridge_nudge"]:
+        raw = dict(hub.cal.raw.get("alignment") or {})
+        raw["bridge_nudge"] = st["bridge_nudge"]
         _patch_calibration({"alignment": raw})
     return {**reg_info(), "undone": st.get("label")}
 
@@ -5780,6 +5819,18 @@ def reg_bridges(payload: dict) -> dict:
     own = _slot_pattern(int(k)) if k else None
     if payload.get("undo_point", True):
         _reg_snapshot(f"edit slot {k}'s bridges" if own else "edit bridges")
+    if bridges:
+        # the group's offset from the array's centre is kept as the nudge
+        a = scrubmod.merged(_scrub_settings())["area"]
+        mx, my = _bridges_mid(bridges)
+        nud = [round(mx - float(a["w"]) / 2, 3), round(my - float(a["h"]) / 2, 3)]
+        if payload.get("centre"):
+            nud = [0.0, 0.0]
+        rawa = dict(hub.cal.raw.get("alignment") or {})
+        bn = dict(rawa.get("bridge_nudge") or {})
+        bn[_nudge_key(int(k) if k else None)] = nud
+        rawa["bridge_nudge"] = bn
+        _patch_calibration({"alignment": rawa})
     if own:
         a = scrubmod.merged(_scrub_settings())["area"]
         sx = float(own["area"]["w"]) / max(1e-6, float(a["w"]))
