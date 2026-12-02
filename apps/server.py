@@ -5875,6 +5875,34 @@ def run_tip() -> dict:
     return {"px": None if q is None else q[0].round(1).tolist(), "mm": [round(p.x, 3), round(p.y, 3)]}
 
 
+@app.post("/api/run/goto-slot")
+def run_goto_slot(payload: dict) -> dict:
+    """Lift (never lower), then move X and Y to slot k's saved point, to see
+    which physical mount that number really is."""
+    hub.require_idle()
+    k = int(payload.get("slot") or 0)
+    cell = next((c for c in _grid_plan()["cells"] if c["slot"] == k), None)
+    if cell is None or cell["corner"] is None:
+        raise HTTPException(400, f"Slot {k} has no saved point.")
+    x, y = float(cell["corner"][0]), float(cell["corner"][1])
+    p = hub.printer.position()
+    if not all(a in p.homed for a in "xy"):
+        raise HTTPException(400, "Home X and Y first.")
+    z = None
+    if "z" in p.homed:
+        tz = _travel_z()
+        z = max(p.z, tz) if tz is not None else p.z
+        z = min(z, float(hub.machine.limits["z"][1]))
+    elif not payload.get("z_unknown_ok"):
+        raise HTTPException(409, "Z is not known: raise it by hand so the tip is clear, then confirm to move X and Y only.")
+    if not hub.machine.in_limits(x, y, z if z is not None else hub.machine.limits["z"][1]):
+        raise HTTPException(400, f"X {x:.2f} Y {y:.2f} is outside the machine limits.")
+    if z is not None and p.z < z - 1e-6:
+        hub.printer.move(z=z, speed_mm_s=min(float(hub.machine.speeds.get("z_lift", 10.0)), 10.0))
+    hub.printer.move(x=x, y=y, speed_mm_s=30.0)
+    return {"slot": k, "x": round(x, 3), "y": round(y, 3), "z": z}
+
+
 @app.post("/api/run/goto")
 def run_goto(payload: dict) -> dict:
     """Move the tip just above a point clicked on the photo, to see whether the

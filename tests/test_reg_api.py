@@ -321,3 +321,13 @@ def test_bridges_move_onto_the_copper_found(reg):
     assert s["bridge_shift_mm"] == pytest.approx([0.5, 0.3], abs=0.02)
     assert s["bridges"][0]["cx"] == pytest.approx(3.5, abs=0.02) and s["bridges"][0]["cy"] == pytest.approx(2.3, abs=0.02)
     assert s["bridges_original"][0]["cx"] == 3
+
+
+def test_go_above_a_slots_saved_point_lifts_first(reg):
+    srv = reg.server
+    pr = srv.hub.printer
+    pr.move(z=45.0)
+    r = reg.post("/api/run/goto-slot", json={"slot": 7})
+    assert r.status_code == 200, r.text
+    p = pr.position()
+    assert [p.x, p.y] == pytest.approx(list(NORMS[7]), abs=0.01) and p.z >= 45.0
