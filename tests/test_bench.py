@@ -9,7 +9,7 @@ import pytest
 
 def run(mod, argv, monkeypatch):
     monkeypatch.setenv("PAPA_SIM", "1")
-    monkeypatch.setattr(builtins, "input", lambda prompt="", *_: "100" if "height" in str(prompt) else "y")
+    monkeypatch.setattr(builtins, "input", lambda *_: "y")
     monkeypatch.setattr(sys, "argv", ["x", *argv])
     return importlib.import_module(f"scripts.bench.{mod}").run()
 

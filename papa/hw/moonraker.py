@@ -33,35 +33,6 @@ class Position:
         return all(a in self.homed for a in "xyz")
 
 
-HOME_LIFT_Z = 200.0     # Z rises to at least this before every X/Y home. Do not lower.
-
-
-class HomeError(RuntimeError):
-    pass
-
-
-def safe_home(printer, axes: str = "", z_now: float | None = None) -> None:
-    """The one place X and Y get homed: lift Z to HOME_LIFT_Z, check it got
-    there, then G28. Used by the real printer and the simulator alike."""
-    ax = str(axes or "").upper().replace(" ", "")
-    if not ax or "X" in ax or "Y" in ax:
-        p = printer.position()
-        if "z" not in p.homed and z_now is not None:
-            # Z forgotten (restart / motors off): declare where it is now, as the
-            # operator confirmed, so it can be lifted before X and Y move at all.
-            printer.script(f"SET_KINEMATIC_POSITION Z={float(z_now):.4f}")
-            p = printer.position()
-        if "z" not in p.homed:
-            raise HomeError(f"The printer doesn't know Z, so it can't lift to {HOME_LIFT_Z:.0f} mm before homing X and Y. "
-                            "Home the printer its own way first (Mainsail: Home All), then use Home XY here.")
-        if float(p.z) < HOME_LIFT_Z - 1e-6:
-            printer.script(f"G90\nG1 Z{HOME_LIFT_Z:.3f} F600")
-        z = float(printer.position().z)
-        if z < HOME_LIFT_Z - 0.05:
-            raise HomeError(f"Z only reached {z:.2f} mm, not {HOME_LIFT_Z:.0f}: X and Y were NOT homed.")
-    printer.script(f"G28 {ax}".strip() if ax else "G28")
-
-
 class Moonraker:
     def __init__(self, base_url: str, timeout_s: float = 30.0) -> None:
         self.base_url = base_url.rstrip("/")
@@ -110,11 +81,8 @@ class Moonraker:
 
     # --- conveniences built on script() ---
 
-    def home(self, axes: str = "", z_now: float | None = None) -> None:
-        """Home axes. Before X or Y home, Z ALWAYS rises to HOME_LIFT_Z first
-        (never lowers); if Z is not known it refuses, because homing X and Y
-        low would drag the toolhead across the mounts."""
-        safe_home(self, axes, z_now)
+    def home(self, axes: str = "") -> None:
+        self.script(f"G28 {axes}".strip())
 
     def firmware_restart(self) -> None:
         self._c.post("/printer/firmware_restart")

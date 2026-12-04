@@ -92,10 +92,8 @@ class MockMoonraker:
         self.homed = ""
         self.log.append("!! firmware_restart")
 
-    def home(self, axes: str = "", z_now: float | None = None) -> None:
-        from papa.hw.moonraker import safe_home
-
-        safe_home(self, axes, z_now)
+    def home(self, axes: str = "") -> None:
+        self.script(f"G28 {axes}".strip())
 
     def move(self, x=None, y=None, z=None, speed_mm_s: float = 50.0) -> None:
         parts = ["G90", "G1"]

@@ -54,7 +54,7 @@ def calibration(rows=15, slots=(1, 2)):
 def rig(tmp_path):
     cal = calibration()
     printer = MockMoonraker(speed_factor=0)
-    printer.home(z_now=100.0)
+    printer.home()
     lc = MockLoadCell(printer=printer, contact_z=20.0, noise_g=0.0)
     strokes = fit.fit(dxf_loader.load(build(tmp_path / "s.dxf")), *cal.pattern_area).strokes
     bl = blockmod.make_blocks(strokes, 3.0)

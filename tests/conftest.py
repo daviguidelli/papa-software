@@ -1,6 +1,4 @@
 import os
-import os
-os.environ.setdefault("PAPA_ALLOW_XY_HOME", "1")  # tests exercise the homing logic itself
 import sys
 from pathlib import Path
 
