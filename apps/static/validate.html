@@ -2825,6 +2825,8 @@ function gsLayout(pts){ // slot numbers as seen from the front: rows by Y (back 
   const byY=[...p].sort((a,b)=>b.xy[1]-a.xy[1]),rows=[byY.slice(0,3),byY.slice(3,6),byY.slice(6,9)].map(r=>r.sort((a,b)=>a.xy[0]-b.xy[0]).map(q=>q.slot));
   const ok=rows.every((r,i)=>[...r].sort((a,b)=>a-b).join()===[[7,8,9],[4,5,6],[1,2,3]][i].join());
   return ok?rows.flat():[9,8,7,6,5,4,3,2,1]}
+function gsRun(label,fn,box){const m=$(box||'#gsAMsg');if(S.busy){if(m)m.innerHTML='<span style="color:#e0a030">Busy with the last action; wait a moment and press again.</span>';return}
+  return run(label,async()=>{try{return await fn()}catch(e){if(m)m.innerHTML='<span style="color:#ff6b6b">⚠ '+esc(String(e.message||e))+'</span>'+(/Home X and Y/.test(e.message||'')?' Press <b>HOME XY</b> (top left), then try again.':'');throw e}})}
 function gsOrder(L){return L.length===9?[L[6],L[2],L[0],L[8],L[4],L[7],L[1],L[3],L[5]]:[...L].sort((a,b)=>a-b)}
 function gsPts(){return (RU.setup&&RU.setup.slots&&RU.setup.slots.points)||[]}
 function gsPaintA(){const pts=gsPts(),L=gsLayout(pts),T=(GS.teach&&GS.teach.pairs)||{};
@@ -2855,20 +2857,20 @@ $('#gsACv').addEventListener('click',e=>{const c=((GS.aCorners&&GS.aCorners.slot
 document.addEventListener('click',e=>{const b=e.target.closest('[data-gssel]');if(!b)return;GS.sel=+b.dataset.gssel;GS.selSet=true;gsPaintA()});
 $('#gsTabA').onclick=()=>{$('#gsA').hidden=false;$('#gsB').hidden=true;$('#gsTabA').classList.add('primary');$('#gsTabB').classList.remove('primary');gsPaintA();if(!GS.aCorners)gsLoadA()};
 $('#gsTabB').onclick=()=>{$('#gsA').hidden=true;$('#gsB').hidden=false;$('#gsTabB').classList.add('primary');$('#gsTabA').classList.remove('primary');if(!GS.corners)gsLoad()};
-$('#gsAShot').onclick=()=>run('Photo taken',async()=>{$('#gsAMsg').textContent='Taking the photo…';await post('/api/align/scan',{});RU.photoKey=null;RG.crop={};await ruLoad();GS.corners=null;await gsLoadA()});
+$('#gsAShot').onclick=()=>gsRun('Photo taken',async()=>{$('#gsAMsg').textContent='Taking the photo…';await post('/api/align/scan',{});RU.photoKey=null;RG.crop={};await ruLoad();GS.corners=null;await gsLoadA()});
 $('#gsAGo').onclick=()=>{const k=GS.sel,mk=GS.aMark[k];if(!mk){say('Click the red mark on the close-up first.','err');return}
   if(!confirm(`Lift, move over slot ${k}'s red mark as the camera sees it, then come down to just above the mounts?`))return;
-  run(`Over slot ${k}'s mark`,async()=>{let j;try{j=await post('/api/cal/teach/go',{slot:k,mm:mk.mm})}
+  gsRun(`Over slot ${k}'s mark`,async()=>{let j;try{j=await post('/api/cal/teach/go',{slot:k,mm:mk.mm})}
     catch(e){if(/Z is not known/.test(e.message||'')&&confirm((e.message||'')+'\n\nMove X and Y only?'))j=await post('/api/cal/teach/go',{slot:k,mm:mk.mm,z_unknown_ok:true});else throw e}
     $('#gsAMsg').innerHTML=`Tip over X ${fmt(j.x,2)} Y ${fmt(j.y,2)}${j.z!=null?' at Z '+fmt(j.z,2):''}. Now lower with <b>Z−</b> and jog onto the red mark, then Save.`})};
 $('#gsASave').onclick=()=>{const k=GS.sel;if(!confirm(`Is the tip exactly on slot ${k}'s red mark? Save it for slot ${k} (and teach the camera)?`))return;
-  run(`Slot ${k} saved`,async()=>{const j=await post('/api/cal/teach/save',{slot:k});RU.setup=j;GS.teach=j.teach;ruPaintSetup();
+  gsRun(`Slot ${k} saved`,async()=>{const j=await post('/api/cal/teach/save',{slot:k});RU.setup=j;GS.teach=j.teach;ruPaintSetup();
     const t=(j.teach.pairs||{})[k];if(j.teach.note)say(j.teach.note,'warn');
     await post('/api/cal/dirs/step',{dx:0,dy:0,z_unknown_ok:true}).catch(()=>{});      // lift clear before the next slot
     await gsLoadA();$('#gsAMsg').innerHTML=t?`Saved. The camera was <b>${fmt(t.est_err_mm,2)} mm</b> off for this one.`+(Object.keys(j.teach.pairs).length>=2?' Camera re-taught; the next one should be closer.':''):'Saved.';
     GS.corners=null;RG.crop={};RG.view=null;rgLoad(true)})};
 $('#gsANext').onclick=()=>{const o=gsOrder(gsLayout(gsPts()));GS.sel=o[(o.indexOf(GS.sel)+1)%o.length];GS.selSet=true;gsPaintA()};
-$('#gsAAbove').onclick=()=>{const k=GS.sel;run(`Above slot ${k}`,async()=>{try{await post('/api/run/goto-slot',{slot:k})}
+$('#gsAAbove').onclick=()=>{const k=GS.sel;gsRun(`Above slot ${k}`,async()=>{try{await post('/api/run/goto-slot',{slot:k})}
   catch(e){if(/Z is not known/.test(e.message||'')&&confirm((e.message||'')+'\n\nMove X and Y only?'))await post('/api/run/goto-slot',{slot:k,z_unknown_ok:true});else throw e}})};
 $('#gsAReset').onclick=()=>{if(confirm('Start the camera teaching over? The current camera points stay until two slots are saved again.'))run('Teaching reset',async()=>{GS.teach=(await post('/api/cal/teach/reset',{})).teach;gsPaintA()})};
 async function gsLoad(){$('#gsMsg').textContent='Loading close-ups…';
@@ -2889,7 +2891,7 @@ function gsCount(){const n=Object.keys(GS.marks).length;$('#gsPair').disabled=n<
 $('#gsBGrid').addEventListener('click',e=>{const cv=e.target.closest('[data-gsc]');if(!cv)return;const k=+cv.dataset.gsc,c=GS.corners.slots.find(q=>q.slot===k),r=cv.getBoundingClientRect();
   const [x0,y0,x1,y1]=c.bounds,u=(e.clientX-r.left)/r.width,v=(e.clientY-r.top)/r.height;GS.marks[k]={mm:[x0+u*(x1-x0),y1-v*(y1-y0)],auto:false};gsDraw(k);gsCount()});
 $('#gsBGrid').addEventListener('contextmenu',e=>{const cv=e.target.closest('[data-gsc]');if(!cv)return;e.preventDefault();delete GS.marks[+cv.dataset.gsc];gsDraw(+cv.dataset.gsc);gsCount()});
-$('#gsShot').onclick=()=>run('Photo taken',async()=>{$('#gsMsg').textContent='Taking the photo…';await post('/api/align/scan',{});RU.photoKey=null;RG.crop={};await ruLoad();await gsLoad()});
+$('#gsShot').onclick=()=>gsRun('Photo taken',async()=>{$('#gsMsg').textContent='Taking the photo…';await post('/api/align/scan',{});RU.photoKey=null;RG.crop={};await ruLoad();await gsLoad()},'#gsMsg');
 $('#gsLoad').onclick=gsLoad;
 $('#gsPair').onclick=()=>{const marks=Object.entries(GS.marks).map(([k,v])=>({slot:+k,mm:v.mm}));
   if(!confirm(`Replace the camera points with these ${marks.length} corners (slots ${marks.map(m=>m.slot).join(', ')})?`))return;
