@@ -726,6 +726,10 @@ def home(payload: dict | None = None) -> dict:
             "switch and homing config are verified, then start the server with "
             "PAPA_ALLOW_Z_HOME=1.",
         )
+    if (not axes or "X" in axes or "Y" in axes) and not os.environ.get("PAPA_ALLOW_XY_HOME"):
+        # The printer's own G28 lowered Z after the lift: off until that is fixed in its config.
+        raise HTTPException(409, "Home XY is switched off here: the printer's own homing lowered Z. "
+                                 "Home from the printer's page (http://10.24.48.56) until this is fixed.")
     if hub.guard.ceiling is not None:            # no declared references: the printer's own Z and limits only
         hub.guard.set_ceiling(None)
     try:

@@ -1213,8 +1213,8 @@ const padEl=$('#pad');
   b.onclick=()=>{if(!S.hold)jog(v[0]*S.step,v[1]*S.step,0)};bindHold(b,v[0],v[1],0);padEl.appendChild(b)});
 $('#zup').className='jogbtn';$('#zup').onclick=()=>{if(!S.hold)jog(0,0,S.step)};$('#zdn').onclick=()=>{if(!S.hold)jog(0,0,-S.step)};
 bindHold($('#zup'),0,0,1);bindHold($('#zdn'),0,0,-1);paintMode();
-$('#hXY').onclick=()=>{if(confirm('Home X and Y? Z rises to 200 mm first, then X and Y home.'))run('home XY',async()=>{
-  setPos(await post('/api/machine/home',{axes:'X Y'}))})};
+$('#hXY').onclick=()=>{alert('Home XY is switched off for now: the printer\'s own homing lowered Z after the lift.\n\nHome from the printer\'s page instead: http://10.24.48.56');};
+$('#hXY').title='Switched off for now: home from the printer page (http://10.24.48.56)';$('#hXY').style.opacity='.45';
 $('#hZ').onclick=()=>{if(confirm('Home Z? Keep a hand on E-STOP.'))run('home Z',async()=>{setPos(await post('/api/machine/home',{axes:'Z'}))})};
 $('#estop').onclick=async()=>{try{await post('/api/machine/estop');say('Emergency stop sent. Restart firmware (Mainsail) and re-home.','err');log('E-STOP','err')}catch(e){say(String(e.message||e),'err')}};
 
