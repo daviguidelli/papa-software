@@ -458,8 +458,8 @@
         <span class="muted" id="calShotInfo" style="font-size:12.5px"></span>
       </div>
       <div id="calLiveBox" hidden style="border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#111">
-        <img id="calLive" alt="Live camera" style="display:block;width:100%">
-        <p class="muted" style="font-size:12px;margin:4px 8px">Live, straightened. Watch the tip while you jog; click marks on the photo below (take a new photo whenever things move).</p>
+        <div id="calLiveFrame" style="position:relative;width:100%;aspect-ratio:4/3;overflow:hidden"><img id="calLive" alt="Live camera" style="position:absolute;left:50%;top:50%;transform-origin:50% 50%"></div>
+        <p class="muted" style="font-size:12px;margin:4px 8px">Live, straightened and turned like the photo below (→ is +X, ↑ is +Y) once the directions are saved. Watch the tip while you jog; click marks on the photo below (take a new photo whenever things move).</p>
       </div>
         <div id="calDirs" style="border:1px solid var(--line);border-radius:6px;padding:10px 12px">
           <b style="font-size:14px">Find the directions</b> <span class="muted" id="calDirSum" style="font-size:12.5px"></span>
@@ -2596,7 +2596,7 @@ function ruPaintSetup(){const s=RU.setup;if(!s)return;const c=s.camera;
     <div class="row" style="justify-content:space-between"><b>Slot ${p.slot}</b><span class="muted" style="font-size:11px">${p.own?'saved':'filled in'}</span></div>
     <div class="row" style="gap:4px;margin-top:4px;align-items:center;font-size:12px"><span>X</span><input type="number" step="0.001" data-spx="${p.slot}" value="${p.xy?p.xy[0]:''}" style="width:78px"><span>Y</span><input type="number" step="0.001" data-spy="${p.slot}" value="${p.xy?p.xy[1]:''}" style="width:78px"></div>
     <div class="row" style="gap:4px;margin-top:4px"><button class="sm" data-spsave="${p.slot}">Save</button><button class="sm" data-sphere="${p.slot}">Tip here</button><button class="sm" data-spgo="${p.slot}" title="Lift, then move above this saved point (no lowering)">Go above</button></div></div>`).join('');
-  if(typeof calDirPaint==='function')calDirPaint();ruCamDraw()}
+  if(typeof calDirPaint==='function')calDirPaint();if(typeof calLiveFit==='function'&&CALLIVE)calLiveFit();ruCamDraw()}
 // ---- camera photo for pairing marks (full-size px; the canvas only zooms)
 async function ruPhoto(){const a=RG.info;$('#ruPhotoInfo').textContent=a&&a.photo?`photo ${a.photo.time}`:'no photo yet';
   const key=a&&a.photo?a.photo.scan_id+'|'+a.photo.time:null;$('#ruCamEmpty').hidden=!!key;
@@ -2654,7 +2654,7 @@ $('#ruGoto').onclick=async()=>{if(!RU.mark)return;
   run('Moved above the point',async()=>{try{await post('/api/run/goto',{x:RU.mark[0],y:RU.mark[1]})}
     catch(e){if(/Z is not known/.test(e.message||'')&&confirm((e.message||'')+'\n\nMove X and Y only?'))await post('/api/run/goto',{x:RU.mark[0],y:RU.mark[1],z_unknown_ok:true});else throw e}})};
 $('#ruCamFit').onclick=ruCamFit;
-$('#ruMachView').onchange=ruCamFit;$('#ruSlotsOn').onchange=ruCamDraw;
+$('#ruMachView').onchange=()=>{ruCamFit();calLiveFit()};$('#ruSlotsOn').onchange=ruCamDraw;
 // ---- teach the directions: photo, +X 20 mm, photo, +Y 20 mm, photo; click the same spot on the head each time
 function calDirPaint(){const d=RU.setup&&RU.setup.camera&&RU.setup.camera.dirs,p=CALD.p,ppm=v=>fmt(Math.hypot(v[0],v[1]),1);
   $('#calDirSum').textContent=d?`· taught ${d.time||''}: ${ppm(d.x)} px/mm along X, ${ppm(d.y)} along Y`:'· not taught yet'+(RU.setup&&RU.setup.camera.dirs_fit?' (using the camera points for now)':'');
@@ -2769,8 +2769,14 @@ document.addEventListener('click',e=>{const t=e.target;let b;
 // Calibrate tab: take a photo here, and a live view to watch the tip
 var CALLIVE=false;
 function calLiveStop(){CALLIVE=false;const i=$('#calLive');if(i)i.removeAttribute('src');if($('#calLiveBox'))$('#calLiveBox').hidden=true;if($('#calLiveBtn'))$('#calLiveBtn').textContent='Live view'}
+function calLiveFit(){const im=$('#calLive'),fr=$('#calLiveFrame');if(!im||!fr)return;const w=im.naturalWidth||4,h=im.naturalHeight||3;
+  const O=(typeof ruOrient==='function')?ruOrient():[1,0,0,1],sw=!!O[1];fr.style.aspectRatio=sw?`${h}/${w}`:`${w}/${h}`;
+  const W=fr.clientWidth,s=sw?W/h:W/w;im.style.width=(w*s)+'px';im.style.height=(h*s)+'px';
+  im.style.transform=`translate(-50%,-50%) matrix(${O[0]},${O[2]},${O[1]},${O[3]},0,0)`}
+window.addEventListener('resize',calLiveFit);
 $('#calLiveBtn').onclick=()=>{if(CALLIVE){calLiveStop();return}CALLIVE=true;$('#calLiveBox').hidden=false;$('#calLiveBtn').textContent='Stop live view';
   $('#calLive').src=`/api/camera/stream?width=1280&fps=8&corrected=1&t=${Date.now()}`;
+  $('#calLive').onload=calLiveFit;setTimeout(calLiveFit,600);setTimeout(calLiveFit,2000);
   $('#calLive').onerror=()=>{say('Live view could not start (is another live view open in another tab?)','err');calLiveStop()}};
 $('#calShot').onclick=()=>{const wasLive=CALLIVE;calLiveStop();
   run('Photo taken',async()=>{$('#calShotInfo').textContent='Taking the photo…';await post('/api/align/scan',{});
