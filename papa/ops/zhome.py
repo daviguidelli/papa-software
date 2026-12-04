@@ -29,6 +29,7 @@ DEFAULTS: dict[str, Any] = {
     "ref": None,              # guard reference the last Z home created
     "homed_at": None,
     "last_check": None,       # {"drift_mm","contact_z","force_n","at"}
+    "abs": {},                # printer Z of each height, as the Position panel shows it; wins over the offsets
 }
 HEIGHTS = ("slide_mm", "pickup_mm", "bin_mm", "safe_mm")
 
@@ -44,11 +45,21 @@ def merged(raw: dict | None) -> dict[str, Any]:
 
 
 def absolute(st: dict, name: str) -> float | None:
+    """The printer Z of a height. A printer Z typed or taken from the Position
+    panel (st["abs"]) always wins; else the older offset from the Z home."""
+    a = (st.get("abs") or {}).get(name)
+    if a is not None:
+        return round(float(a), 4)
     v = st.get(name)
-    return None if v is None else round(float(st["ref_z"]) + float(v), 4)
+    if v is None or st.get("ref_z") is None:
+        return None
+    return round(float(st["ref_z"]) + float(v), 4)
 
 
 def floor_z(st: dict) -> float:
+    a = {k: v for k, v in (st.get("abs") or {}).items() if v is not None and k in ("slide_mm", "pickup_mm", "bin_mm")}
+    if a:
+        return round(min(float(v) for v in a.values()) - float(st["floor_margin_mm"]), 4)
     rel = [0.0] + [float(st[k]) for k in ("slide_mm", "pickup_mm", "bin_mm") if st.get(k) is not None]
     return round(float(st["ref_z"]) + min(rel) - float(st["floor_margin_mm"]), 4)
 

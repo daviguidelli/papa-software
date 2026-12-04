@@ -485,3 +485,15 @@ def test_loadcell_reading_failure_is_a_readable_message(api):
         assert r.status_code == 409 and "HX711 not ready" in r.json()["error"] and "pin 29" in r.json()["error"]
     finally:
         lc.read_counts = old
+
+
+def test_heights_as_printer_z_win_over_offsets(api):
+    from apps import server as srv
+    r = api.post("/api/heights", json={"glass": 38.25, "pickup": 104, "bin": 102, "safe": 150})
+    assert r.status_code == 200, r.text
+    st = srv._zhome_settings()
+    from papa.ops import zhome as zh
+    assert zh.absolute(st, "slide_mm") == 38.25 and zh.absolute(st, "pickup_mm") == 104 and zh.absolute(st, "safe_mm") == 150
+    assert zh.floor_z(st) == pytest.approx(38.25 - st["floor_margin_mm"])
+    assert srv._travel_z() == 150
+    assert api.post("/api/heights", json={"safe": 50}).status_code == 400            # below the others

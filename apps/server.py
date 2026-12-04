@@ -6056,16 +6056,57 @@ def cal_teach_go(payload: dict) -> dict:
     t = _teach()
     t.setdefault("pending", {})[str(k)] = {"px": orig, "size": size, "est": [round(x, 3), round(y, 3)]}
     _teach_put(t)
-    out = _go_above(x, y, payload)
-    slide = zhomemod.absolute(_zhome_settings(), "slide_mm")
-    mount = (_camera_heights() or {}).get("mount_mm")
-    hover = 3.0 + (float(mount) if mount is not None else 8.0)      # clear of the mount tops even if a bit off
+    return _go_above(x, y, payload)                    # lifts, moves X and Y; never lowers
+
+
+@app.post("/api/heights")
+def set_heights(payload: dict) -> dict:
+    """Heights as PRINTER Z (what the Position panel shows):
+    {glass, pickup, bin, safe} numbers, or {name: "glass", here: true} for the
+    current Z, or {name, clear: true}. These win over every older offset."""
+    names = {"glass": "slide_mm", "pickup": "pickup_mm", "bin": "bin_mm", "safe": "safe_mm"}
+    raw = dict(hub.cal.raw.get("zhome") or {})
+    ab = dict(raw.get("abs") or {})
+    lo, hi = hub.machine.limits["z"]
+    if payload.get("name"):
+        n = names.get(str(payload["name"]))
+        if n is None:
+            raise HTTPException(400, "name: glass, pickup, bin or safe")
+        if payload.get("clear"):
+            ab.pop(n, None)
+        else:
+            p = hub.printer.position()
+            if payload.get("here"):
+                if "z" not in p.homed:
+                    raise HTTPException(400, "Z is not known to the printer.")
+                ab[n] = round(float(p.z), 3)
+            else:
+                ab[n] = round(float(payload["z"]), 3)
+    else:
+        for k, n in names.items():
+            if payload.get(k) is not None:
+                ab[n] = round(float(payload[k]), 3)
+    for n, v in ab.items():
+        if v is not None and not lo <= float(v) <= hi:
+            raise HTTPException(400, f"{n}: Z {v} is outside {lo} to {hi}")
+    if ab.get("safe_mm") is not None:
+        top = max([float(v) for k, v in ab.items() if k != "safe_mm" and v is not None] or [-1e9])
+        if float(ab["safe_mm"]) < top:
+            raise HTTPException(400, "The travel (safe) Z must be at or above the glass, pickup and bin Z.")
+    raw["abs"] = ab
+    _patch_calibration({"zhome": raw})
+    st = _zhome_settings()
+    return {"heights": {k: zhomemod.absolute(st, n) for k, n in names.items()}, "typed": {k: ab.get(n) for k, n in names.items()}}
+
+
+@app.get("/api/heights")
+def get_heights() -> dict:
+    names = {"glass": "slide_mm", "pickup": "pickup_mm", "bin": "bin_mm", "safe": "safe_mm"}
+    st = _zhome_settings()
+    ab = st.get("abs") or {}
     p = hub.printer.position()
-    if slide is not None and "z" in p.homed and p.z > slide + hover:
-        hub.printer.move(z=float(slide) + hover, speed_mm_s=min(float(hub.machine.speeds.get("z_lift", 10.0)), 5.0))
-        out["z"] = round(float(slide) + hover, 3)
-    out["hover_mm"] = hover
-    return out
+    return {"heights": {k: zhomemod.absolute(st, n) for k, n in names.items()}, "typed": {k: ab.get(n) for k, n in names.items()},
+            "z_now": round(float(p.z), 3) if "z" in p.homed else None}
 
 
 @app.post("/api/cal/teach/save")

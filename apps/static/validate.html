@@ -450,6 +450,12 @@
       <span class="label" style="margin:0">Calibrate · X and Y only</span>
       <p class="note" style="margin:6px 0 0">Every place the machine goes, taught in X and Y. Heights come from the Z heights measured on the load cell (Autonomous tab, Z reference): <span class="mono" id="calZ"></span>. <b>Go above</b> always lifts first and never lowers; <b>Tip here</b> saves where the tip is now.</p>
     </div>
+    <div class="card" style="padding:14px;display:grid;gap:10px" id="htCard">
+      <span class="label" style="margin:0">Heights · printer Z (exactly what the Position panel shows)</span>
+      <p class="note" style="margin:0">Every move uses these numbers as they are. Jog the tip to the height and press <b>Use current Z</b>, or type it. Travel (safe) must be above all the others. <span class="mono" id="htNow"></span></p>
+      <div id="htRows" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px"></div>
+      <div class="row" style="gap:8px;align-items:center"><button class="primary" id="htSave">Save heights</button><span class="mono" id="htMsg" style="font-size:12.5px"></span></div>
+    </div>
     <div class="card" style="padding:14px;display:grid;gap:12px" id="gsCard">
       <span class="label" style="margin:0">Guided set-up · slots and camera</span>
       <p class="note" style="margin:0">Everything here is laid out as you see the machine <b>from the front</b>: +X to the right, +Y away from you. The <b>red mark</b> is the glass corner nearest you on the left (lowest X, lowest Y).</p>
@@ -458,7 +464,7 @@
         <ol class="note" style="margin:0 0 8px 18px;padding:0;line-height:1.6">
           <li>Put a substrate in every mount and press <b>Take photo</b>.</li>
           <li>On the slot's close-up, check the <span style="color:#5ad65a">green</span> cross is on the red mark (the glass corner nearest you on the left). If not, click the mark.</li>
-          <li><b>Go there</b>: the tip lifts, moves over that spot and comes down to just above the mounts.</li>
+          <li><b>Go there</b>: the tip lifts and moves over that spot. It does not go down.</li>
           <li>Lower with <b>Z−</b> in small steps and jog until the tip is exactly on the red mark, then <b>Save</b>. The slot and the camera both learn from it.</li>
         </ol>
         <p class="note" style="margin:0 0 8px">Start <b>bottom-left</b>, then <b>top-right</b>: after those two the camera is re-taught from them, so every next <b>Go there</b> lands closer and needs less jogging.</p>
@@ -2068,7 +2074,7 @@ function setMode(m){
   S.mode=m;LS.set('mode',m);
   document.querySelectorAll('.mode').forEach(b=>b.setAttribute('aria-selected',b.dataset.mode===m));
   $('#modeManual').hidden=m!=='manual';$('#modeAuto').hidden=m!=='auto';$('#modeScrub').hidden=m!=='scrub';$('#modeAlign').hidden=m!=='align';$('#modeRun').hidden=m!=='run';$('#modeCal').hidden=m!=='cal';if(m!=='cal'&&typeof calLiveStop==='function')calLiveStop();
-  if(m==='auto'||m==='scrub'||m==='align'||m==='run'||m==='cal'){if(!['auto','scrub','align','run','cal'].includes(S.tab))prevTab=S.tab;S.tab=m;setWatch(false);camStop();m==='auto'?(loadAuto(),loadR1(),loadR2()):m==='scrub'?loadScrub():m==='run'?ruLoad():m==='cal'?(ruLoad(),calLoad(),(typeof gsLoadA==='function'&&!GS.aCorners&&gsLoadA())):(loadAlign(),loadRef(),alCamLoad())}
+  if(m==='auto'||m==='scrub'||m==='align'||m==='run'||m==='cal'){if(!['auto','scrub','align','run','cal'].includes(S.tab))prevTab=S.tab;S.tab=m;setWatch(false);camStop();m==='auto'?(loadAuto(),loadR1(),loadR2()):m==='scrub'?loadScrub():m==='run'?ruLoad():m==='cal'?(ruLoad(),calLoad(),htLoad(),(typeof gsLoadA==='function'&&!GS.aCorners&&gsLoadA())):(loadAlign(),loadRef(),alCamLoad())}
   else{const t=document.querySelector('.tab[data-tab="'+prevTab+'"]');S.tab='';if(t)t.click()}
 }
 document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>{if(S.mode!==b.dataset.mode)setMode(b.dataset.mode)});
@@ -2862,7 +2868,7 @@ $('#gsTabA').onclick=()=>{$('#gsA').hidden=false;$('#gsB').hidden=true;$('#gsTab
 $('#gsTabB').onclick=()=>{$('#gsA').hidden=true;$('#gsB').hidden=false;$('#gsTabB').classList.add('primary');$('#gsTabA').classList.remove('primary');if(!GS.corners)gsLoad()};
 $('#gsAShot').onclick=()=>gsRun('Photo taken',async()=>{$('#gsAMsg').textContent='Taking the photo…';await post('/api/align/scan',{});RU.photoKey=null;RG.crop={};await ruLoad();GS.corners=null;await gsLoadA()});
 $('#gsAGo').onclick=()=>{const k=GS.sel,mk=GS.aMark[k];if(!mk){say('Click the red mark on the close-up first.','err');return}
-  if(!confirm(`Lift, move over slot ${k}'s red mark as the camera sees it, then come down to just above the mounts?`))return;
+  if(!confirm(`Lift, then move over slot ${k}'s red mark as the camera sees it? (It does not go down.)`))return;
   gsRun(`Over slot ${k}'s mark`,async()=>{let j;try{j=await post('/api/cal/teach/go',{slot:k,mm:mk.mm})}
     catch(e){if(/Z is not known/.test(e.message||'')&&confirm((e.message||'')+'\n\nMove X and Y only?'))j=await post('/api/cal/teach/go',{slot:k,mm:mk.mm,z_unknown_ok:true});else throw e}
     $('#gsAMsg').innerHTML=`Tip over X ${fmt(j.x,2)} Y ${fmt(j.y,2)}${j.z!=null?' at Z '+fmt(j.z,2):''}. Now lower with <b>Z−</b> and jog onto the red mark, then Save.`})};
@@ -2901,6 +2907,21 @@ $('#gsPair').onclick=()=>{const marks=Object.entries(GS.marks).map(([k,v])=>({sl
   run('Camera taught from the slot corners',async()=>{RU.setup=await post('/api/cal/pair-slots',{marks});ruPaintSetup();RG.crop={};RG.view=null;rgLoad(true);
     const c=RU.setup.camera,bad=(c.list||[]).filter(p=>p.err_mm!=null&&p.err_mm>0.5);
     await gsLoad();$('#gsMsg').innerHTML=`Done: ${c.points} points, they agree to within <b style="color:${(c.worst_mm||0)<=0.5?'#5ad65a':'#e0a030'}">${fmt(c.worst_mm||0,2)} mm</b>.`+(bad.length?` Off the most: ${bad.map(p=>'#'+(p.i+1)+' '+fmt(p.err_mm,2)+' mm').join(', ')}: check that slot's point (step A) or its click.`:' Each close-up should now have its corner on the grey cross.')})};
+
+// ---- heights as printer Z
+var HT=null;const HTN=[['glass','Glass (tip touches the substrate)'],['pickup','Swab pickup (grip)'],['bin','Bin (drop)'],['safe','Travel (safe, above everything)']];
+async function htLoad(){try{HT=await api('/api/heights')}catch(e){return}htPaint()}
+function htPaint(){if(!HT)return;$('#htNow').textContent=HT.z_now!=null?`Z now: ${fmt(HT.z_now,3)}`:'Z now: not known';
+  if($('#htRows').contains(document.activeElement))return;
+  $('#htRows').innerHTML=HTN.map(([k,l])=>`<div style="border:1px solid var(--line);border-radius:6px;padding:8px"><div style="font-size:12.5px"><b>${l}</b></div>
+    <input type="number" step="0.01" data-htz="${k}" value="${HT.heights[k]==null?'':HT.heights[k]}" style="width:100%;margin-top:4px">
+    <div class="muted" style="font-size:11px;margin:3px 0">${HT.typed[k]!=null?'printer Z':'from the old offset: check it'}</div>
+    <button class="sm" data-hthere="${k}">Use current Z</button></div>`).join('')}
+$('#htRows').addEventListener('click',e=>{const b=e.target.closest('[data-hthere]');if(!b)return;const k=b.dataset.hthere;
+  run(`${k} height = current Z`,async()=>{const j=await post('/api/heights',{name:k,here:true});HT={...HT,...j};htLoad();$('#htMsg').textContent='Saved.'})});
+$('#htSave').onclick=()=>{const b={};for(const [k] of HTN){const v=$(`[data-htz="${k}"]`).value;if(v!=='')b[k]=+v}
+  run('Heights saved',async()=>{try{await post('/api/heights',b);$('#htMsg').innerHTML='<span style="color:#5ad65a">Saved as printer Z.</span>';htLoad()}catch(e){$('#htMsg').innerHTML='<span style="color:#ff6b6b">⚠ '+esc(e.message||String(e))+'</span>';throw e}})};
+setInterval(()=>{if(S.mode==='cal'&&HT){api('/api/heights').then(j=>{HT.z_now=j.z_now;$('#htNow').textContent=j.z_now!=null?`Z now: ${fmt(j.z_now,3)}`:'Z now: not known'}).catch(()=>{})}},2000);
 </script>
 </body>
 </html>
