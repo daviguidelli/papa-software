@@ -2837,7 +2837,9 @@ function gsPaintA(){const pts=gsPts(),L=gsLayout(pts),T=(GS.teach&&GS.teach.pair
   gsDrawA()}
 function gsDrawA(){const cv=$('#gsACv');if(!cv)return;const x=cv.getContext('2d'),S=cv.width;x.fillStyle='#111';x.fillRect(0,0,S,S);
   const c=((GS.aCorners&&GS.aCorners.slots)||[]).find(q=>q.slot===GS.sel),im=GS.aImgs&&GS.aImgs[GS.sel];
-  if(!c||!im){x.fillStyle='#aaa';x.font='20px sans-serif';x.fillText(GS.aCorners?'No close-up for this slot':'Press Take photo',30,50);return}
+  if(!c||!im){x.fillStyle=GS.aErr?'#ff8a1e':'#aaa';x.font='bold 22px sans-serif';
+    const t=GS.aErr?('Can\'t show the close-up: '+GS.aErr):(GS.aCorners?'Loading the close-up…':'Press Take photo');
+    const words=t.split(' ');let line='',y=60;for(const w of words){if(x.measureText(line+w).width>S-60){x.fillText(line,30,y);line='';y+=32}line+=w+' '}x.fillText(line,30,y);return}
   const [x0,y0,x1,y1]=c.bounds,f=S/(x1-x0),P=m=>[(m[0]-x0)*f,(y1-m[1])*f];x.drawImage(im,0,0,S,S);
   const cr=(m,col,r,dash)=>{const p=P(m);x.strokeStyle=col;x.lineWidth=3;x.setLineDash(dash||[]);x.beginPath();x.moveTo(p[0]-r,p[1]);x.lineTo(p[0]+r,p[1]);x.moveTo(p[0],p[1]-r);x.lineTo(p[0],p[1]+r);x.stroke();x.setLineDash([])};
   cr(c.point,'rgba(200,200,200,.9)',22,[6,5]);
@@ -2845,7 +2847,7 @@ function gsDrawA(){const cv=$('#gsACv');if(!cv)return;const x=cv.getContext('2d'
   x.fillStyle='rgba(0,0,0,.55)';x.fillRect(8,S-58,150,50);x.fillStyle='#ff6b6b';x.font='bold 15px sans-serif';x.fillText('+X →',16,S-38);x.fillStyle='#5ad65a';x.fillText('+Y ↑',16,S-16);
   x.fillStyle='#ddd';x.font='13px sans-serif';x.fillText('grey: saved point',70,S-38);
   $('#gsAMsg').innerHTML=mk?`<span style="color:${mk.auto?'#5ad65a':'#ff8a1e'}">${mk.auto?'Red mark found by the camera':'Your click'}</span> · camera says X ${fmt(mk.mm[0],2)} Y ${fmt(mk.mm[1],2)} · ${fmt(Math.hypot(mk.mm[0]-c.point[0],mk.mm[1]-c.point[1]),2)} mm from the saved point`:'Click the red mark (the glass corner nearest you on the left).'}
-async function gsLoadA(){try{GS.aCorners=await api('/api/cal/corners?wide=1&ppm=12')}catch(e){$('#gsAMsg').textContent=e.message||String(e);return}
+async function gsLoadA(){try{GS.aCorners=await api('/api/cal/corners?wide=1&ppm=12');GS.aErr=null}catch(e){GS.aCorners=null;GS.aErr=e.message||String(e);$('#gsAMsg').textContent=GS.aErr;gsDrawA();return}
   GS.aMark={};GS.aImgs={};for(const c of GS.aCorners.slots){if(c.red)GS.aMark[c.slot]={mm:c.red,auto:true};const im=new Image();im.onload=()=>{GS.aImgs[c.slot]=im;if(c.slot===GS.sel)gsDrawA()};im.src=c.image}
   try{GS.teach=(await api('/api/cal/teach')).teach}catch(e){}gsPaintA()}
 $('#gsACv').addEventListener('click',e=>{const c=((GS.aCorners&&GS.aCorners.slots)||[]).find(q=>q.slot===GS.sel);if(!c)return;const r=e.target.getBoundingClientRect(),[x0,y0,x1,y1]=c.bounds;
