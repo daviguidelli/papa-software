@@ -488,3 +488,47 @@ def test_heights_as_printer_z_win_over_offsets(api):
     assert zh.floor_z(st) == pytest.approx(38.25 - st["floor_margin_mm"])
     assert srv._travel_z() == 150
     assert api.post("/api/heights", json={"safe": 50}).status_code == 400            # below the others
+
+
+def test_simple_run_calibrates_on_the_cell_then_grips_swab_n_and_scrubs_slot_k(homed_cell, monkeypatch):
+    c = homed_cell
+    srv = c.server
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+    c.post("/api/routine3x3/slot-corner", json={"slot": 1, "x": 205.673, "y": 90.079})
+    c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
+    # not over the cell: refused
+    c.post("/api/machine/move", json={"x": 100, "y": 100, "z": 60, "speed_mm_s": 100})
+    assert c.post("/api/run/lc-calibrate").status_code == 400
+    assert c.post("/api/run/lc-over").status_code == 200
+    p = c.get("/api/machine/position").json()
+    assert (p["x"], p["y"], p["z"]) == (30.0, 40.0, 60.0)              # XY only
+    # the camera found slot 1's array 0.3 mm off, unturned
+    real = srv._reg_slot
+
+    def fake(k, *a, **kw):
+        r = real(k, *a, **kw)
+        if k == 1:
+            o = [205.973, 90.079]
+            r = {**r, "status": "to confirm", "problems": [],
+                 "measure": {"dx": 0.3, "dy": 0.0, "theta_deg": 0.0, "origin_actual": o, "size": 1.0}}
+        return r
+    monkeypatch.setattr(srv, "_reg_slot", fake)
+    r = c.post("/api/run/one", json={"slot": 1, "swab": 1})
+    assert r.status_code == 200, r.text
+    s = wait2(c)
+    assert s["finished"] and not s["error"], s
+    names = [st["name"] for st in s["steps"]]
+    assert names[0].startswith("Calibrate Z on the load cell") and any("swab 1" in n for n in names)
+    assert any(n.startswith("Scrub substrate 1") for n in names)
+    # turned too far: a warning, refused unless used anyway
+    def turned(k, *a, **kw):
+        r = fake(k, *a, **kw)
+        if k == 1:
+            r["measure"] = {**r["measure"], "theta_deg": 4.0}
+        return r
+    monkeypatch.setattr(srv, "_reg_slot", turned)
+    assert any("turned" in w for w in next(x for x in srv._run_find_summary() if x["slot"] == 1)["warnings"])
+    c.post("/api/run/lc-over")
+    r = c.post("/api/run/one", json={"slot": 1, "swab": 2})
+    assert r.status_code == 409 and "turned" in r.text
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})

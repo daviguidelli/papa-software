@@ -117,6 +117,57 @@ class Routine2Runner(RoutineRunner):
         return self.start_many(auto_st, [("slide A", slides[0]), ("slide B", slides[1])], ref, floor,
                                check_fn, park_fn, swab_index, extra_problems, action="routine2")
 
+    def start_simple(self, auto_st: dict, swab_n: int, label: str, scrub_raw: dict, ref: str | None,
+                     floor: float | None, park_fn: Callable[[], None],
+                     before: list[tuple[str, Callable[[], None]]] | None = None,
+                     auto_fn: Callable[[], dict] | None = None) -> threading.Thread:
+        """The Run tab's one button: (before, e.g. the load-cell Z calibration),
+        grip swab n, scrub one slot, rise to safe Z. The swab stays in the jaws."""
+        bad = automod.problems(auto_st, self.machine, "grip", ref)
+        bad += [f"{label}: {m}" for m in scrubmod.problems(scrub_raw, self.machine, ref, floor)]
+        if bad:
+            raise RoutineError(" ".join(bad))
+        safe = float(auto_st["safe_z"])
+        t = dict(auto_st["pickup"])
+        t["x"], t["y"] = automod.swab_xy(auto_st, swab_n)
+        zs = automod.swab_z(auto_st, swab_n)
+        if zs is not None:
+            t["z"] = zs
+        if not self.machine.in_limits(t["x"], t["y"], t["z"]):
+            raise RoutineError(f"Swab {swab_n + 1} would be outside the machine limits.")
+        sst = scrubmod.merged(scrub_raw)
+        plan = scrubmod.plan(sst)
+
+        def scrub() -> None:
+            try:
+                self.scrub.execute(sst, plan, self._check, safe_z=safe)
+            except BaseException:
+                self.scrub.lift_after_stop()
+                raise
+        def target(a: dict) -> dict:
+            tt = dict(a["pickup"])
+            tt["x"], tt["y"] = automod.swab_xy(a, swab_n)
+            z_ = automod.swab_z(a, swab_n)
+            if z_ is not None:
+                tt["z"] = z_
+            return {**a, "pickup": tt}
+
+        def grip() -> None:                 # heights read now: a Z calibration just before may have moved them
+            a = target(auto_fn() if auto_fn else auto_st)
+            for _, f in self.auto.grip_steps(a):
+                self._check()
+                f()
+        steps = list(before or [])
+        steps += [(f"Grip swab {swab_n + 1} (Z {t['z']:.2f} before calibration)" if before else f"Grip swab {swab_n + 1}", grip)]
+        steps += [(f"Scrub {label}", scrub), ("Rise to safe Z", park_fn)]
+        self._abort.clear()
+        self.auto._abort.clear()
+        self.last_check = None
+        self.status = AutoStatus(running=True, action="run", steps=[Step(n) for n, _ in steps])
+        self.thread = threading.Thread(target=self._run, args=(steps,), daemon=True)
+        self.thread.start()
+        return self.thread
+
     def start_many(self, auto_st: dict, slides: list[tuple[str, dict]], ref: str | None, floor: float | None,
                    check_fn: Callable[[Callable[[], None]], dict], park_fn: Callable[[], None],
                    swab_index: int = 0, extra_problems: list[str] | None = None,

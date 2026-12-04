@@ -310,6 +310,31 @@
 
   <!-- ============ RUN: everything in one place ============ -->
   <div id="modeRun" class="stack" hidden>
+    <div class="card" style="padding:14px;display:grid;gap:14px" id="smCard">
+      <span class="label" style="margin:0">Run</span>
+      <div style="display:grid;gap:8px">
+        <b style="font-size:15px">1 · Find the arrays</b>
+        <div class="row" style="gap:8px;align-items:center"><button class="primary" id="smFind">Take photo &amp; find arrays</button><span class="mono" id="smFindMsg" style="font-size:12.5px"></span></div>
+        <div id="smGrid" style="display:grid;grid-template-columns:repeat(3,minmax(0,200px));gap:6px"></div>
+        <span class="muted" style="font-size:12px">Laid out as seen from the front. Warning when an array is turned more than 2° or shifted more than 1 mm from its slot point.</span>
+      </div>
+      <div style="display:grid;gap:8px">
+        <b style="font-size:15px">2 · Put the tip over the load cell</b>
+        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><button id="smOver">Move over the load cell (X and Y only)</button>
+          <span class="muted" style="font-size:12.5px">Then lower with <b>Z−</b> until the tip is <b>3–5 mm above</b> the cell. Run calibrates Z on it first.</span></div>
+      </div>
+      <div style="display:grid;gap:8px">
+        <b style="font-size:15px">3 · Run</b>
+        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+          <label class="rgInl">Swab <input type="number" id="smSwab" min="1" max="24" value="1" style="width:64px"></label>
+          <label class="rgInl">on substrate <input type="number" id="smSlot" min="1" max="9" value="1" style="width:64px"></label>
+          <button class="gold" id="smRun">Run: calibrate Z, grab swab, scrub</button>
+          <button class="danger" id="smStop">Stop</button>
+        </div>
+        <div id="smSteps" class="mono" style="font-size:12.5px;line-height:1.7"></div>
+      </div>
+    </div>
+    <details class="card" style="padding:14px" id="ruAdvanced"><summary style="cursor:pointer"><span class="label" style="margin:0">Advanced (setup, check-slot view, batch runs)</span></summary><div class="stack" style="margin-top:12px">
     <details class="card" id="ruSetup" style="padding:14px">
       <summary style="cursor:pointer;list-style:none"><span class="label" style="margin:0">1 · Setup</span> <span class="muted" style="font-size:12.5px">(once, again only if the camera moves)</span>
         <span id="ruChecks" style="display:inline-flex;gap:10px;margin-left:10px;font-size:12.5px;flex-wrap:wrap"></span></summary>
@@ -442,6 +467,7 @@
       </div>
       <p class="mono" id="ruStatus" style="font-size:12.5px;margin:10px 0 0"></p>
     </div>
+    </div></details>
   </div>
 
   <!-- ============ CALIBRATE: every XY position ============ -->
@@ -2071,7 +2097,7 @@ function setMode(m){
   S.mode=m;LS.set('mode',m);
   document.querySelectorAll('.mode').forEach(b=>b.setAttribute('aria-selected',b.dataset.mode===m));
   $('#modeManual').hidden=m!=='manual';$('#modeAuto').hidden=m!=='auto';$('#modeScrub').hidden=m!=='scrub';$('#modeAlign').hidden=m!=='align';$('#modeRun').hidden=m!=='run';$('#modeCal').hidden=m!=='cal';if(m!=='cal'&&typeof calLiveStop==='function')calLiveStop();
-  if(m==='auto'||m==='scrub'||m==='align'||m==='run'||m==='cal'){if(!['auto','scrub','align','run','cal'].includes(S.tab))prevTab=S.tab;S.tab=m;setWatch(false);camStop();m==='auto'?(loadAuto(),loadR1(),loadR2()):m==='scrub'?loadScrub():m==='run'?ruLoad():m==='cal'?(ruLoad(),calLoad(),htLoad(),(typeof gsLoadA==='function'&&!GS.aCorners&&gsLoadA())):(loadAlign(),loadRef(),alCamLoad())}
+  if(m==='auto'||m==='scrub'||m==='align'||m==='run'||m==='cal'){if(!['auto','scrub','align','run','cal'].includes(S.tab))prevTab=S.tab;S.tab=m;setWatch(false);camStop();m==='auto'?(loadAuto(),loadR1(),loadR2()):m==='scrub'?loadScrub():m==='run'?(ruLoad(),smLoad()):m==='cal'?(ruLoad(),calLoad(),htLoad(),(typeof gsLoadA==='function'&&!GS.aCorners&&gsLoadA())):(loadAlign(),loadRef(),alCamLoad())}
   else{const t=document.querySelector('.tab[data-tab="'+prevTab+'"]');S.tab='';if(t)t.click()}
 }
 document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>{if(S.mode!==b.dataset.mode)setMode(b.dataset.mode)});
@@ -2919,6 +2945,31 @@ $('#htRows').addEventListener('click',e=>{const b=e.target.closest('[data-hthere
 $('#htSave').onclick=()=>{const b={};for(const [k] of HTN){const v=$(`[data-htz="${k}"]`).value;if(v!=='')b[k]=+v}
   run('Heights saved',async()=>{try{await post('/api/heights',b);$('#htMsg').innerHTML='<span style="color:#5ad65a">Saved as printer Z.</span>';htLoad()}catch(e){$('#htMsg').innerHTML='<span style="color:#ff6b6b">⚠ '+esc(e.message||String(e))+'</span>';throw e}})};
 setInterval(()=>{if(S.mode==='cal'&&HT){api('/api/heights').then(j=>{HT.z_now=j.z_now;$('#htNow').textContent=j.z_now!=null?`Z now: ${fmt(j.z_now,3)}`:'Z now: not known'}).catch(()=>{})}},2000);
+
+// ---- simple Run: find arrays -> load cell -> swab N on substrate N
+var SM={find:null,timer:null};
+function smPaint(){const sl=(SM.find&&SM.find.slots)||[];if(!sl.length){$('#smGrid').innerHTML='';return}
+  const L=gsLayout(sl.map(q=>{const p=((RU.setup&&RU.setup.slots&&RU.setup.slots.points)||[]).find(x=>x.slot===q.slot);return {slot:q.slot,xy:p?p.xy:[0,0]}}));
+  $('#smGrid').innerHTML=L.map(k=>{const q=sl.find(x=>x.slot===k)||{},w=(q.warnings||[]).length,col=!q.found?'#888':w?'#e0a030':'#5ad65a';
+    return `<button data-smslot="${k}" style="text-align:left;padding:8px;border:${+$('#smSlot').value===k?'2px solid var(--ink)':'1px solid var(--line)'};background:${col}22">
+      <b style="font-size:17px">${k}</b> <span style="color:${col};font-size:12px">${!q.found?'no array':w?'⚠ check':'✓ ok'}</span>
+      <div class="mono" style="font-size:11px;margin-top:3px">${q.found?`shift ${fmt(q.shift_mm,2)} mm · turn ${fmt(q.turn_deg,1)}°`:esc(q.note||'')}</div>
+      ${w?`<div style="font-size:11px;color:#e0a030;margin-top:2px">${(q.warnings||[]).map(esc).join('<br>')}</div>`:''}</button>`}).join('')}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-smslot]');if(!b)return;$('#smSlot').value=b.dataset.smslot;smPaint()});
+$('#smFind').onclick=()=>run('Arrays found',async()=>{$('#smFindMsg').textContent='Taking the photo and looking…';SM.find=await post('/api/run/find',{});
+  const n=SM.find.slots.filter(q=>q.found).length,w=SM.find.slots.filter(q=>q.found&&(q.warnings||[]).length).length;
+  $('#smFindMsg').innerHTML=`Photo ${SM.find.photo||''}: ${n} array${n===1?'':'s'} found`+(w?`, <span style="color:#e0a030">${w} with a warning</span>`:'');smPaint();RG.crop={};rgLoad(true)});
+$('#smOver').onclick=()=>{if(!confirm('Move X and Y over the load cell at the CURRENT height? Make sure the tip is high enough to clear everything on the way.'))return;run('Over the load cell',async()=>{setPos(await post('/api/run/lc-over',{}))})};
+async function smPoll(){try{const s=await api('/api/run/status');const r=s.routine||{};
+  if(r.steps&&r.action==='run'){$('#smSteps').innerHTML=r.steps.map(st=>`<span style="color:${st.state==='done'?'#5ad65a':st.state==='running'?'#3cc8e6':st.state==='failed'?'#ff6b6b':'#888'}">${st.state==='done'?'✓':st.state==='running'?'▶':st.state==='failed'?'✗':'·'} ${esc(st.name)}</span>`).join('<br>')+(r.error?`<br><span style="color:#ff6b6b">⚠ ${esc(r.error)}</span>`:r.finished?'<br><b style="color:#5ad65a">Done.</b>':'');}
+  clearTimeout(SM.timer);if(r.running)SM.timer=setTimeout(smPoll,700)}catch(e){}}
+$('#smRun').onclick=()=>{const k=+$('#smSlot').value,n=+$('#smSwab').value;
+  if(!confirm(`Run on substrate ${k} with swab ${n}?\n\n1. Calibrate Z on the load cell (the tip must be 3-5 mm above it now)\n2. Grab swab ${n}\n3. Scrub substrate ${k}\n4. Rise to the safe height\n\nKeep a hand near E-STOP.`))return;
+  run('Run started',async()=>{try{await post('/api/run/one',{slot:k,swab:n})}
+    catch(e){if(/Check it, then press Run again/.test(e.message||'')&&confirm((e.message||'')+'\n\nUse this array anyway?'))await post('/api/run/one',{slot:k,swab:n,use_anyway:true});else throw e}
+    smPoll()})};
+$('#smStop').onclick=()=>run('Stop',async()=>{await post('/api/run/stop',{});smPoll()});
+async function smLoad(){try{SM.find=await api('/api/run/find')}catch(e){}smPaint();smPoll()}
 </script>
 </body>
 </html>

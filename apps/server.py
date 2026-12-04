@@ -6711,6 +6711,160 @@ def run_array(payload: dict) -> dict:
     return _run_setup()
 
 
+# ---------- Run tab, simple: find arrays -> load-cell Z -> swab N on substrate N ----------
+
+RUN_WARN_SHIFT_MM = 1.0     # warn when an array sits this far from where its slot point says
+RUN_WARN_TURN_DEG = 2.0     # or is turned this much
+
+
+def _run_find_summary() -> list[dict]:
+    import math
+
+    out = []
+    for c in _grid_plan()["cells"]:
+        k = c["slot"]
+        r = _reg_slot(k, cell=c)
+        m = r.get("measure") or {}
+        st = r.get("status")
+        item = {"slot": k, "status": st, "found": bool(m), "warnings": list(r.get("problems") or [])}
+        if m:
+            sh = math.hypot(float(m.get("dx", 0)), float(m.get("dy", 0)))
+            item.update({"dx": round(float(m.get("dx", 0)), 2), "dy": round(float(m.get("dy", 0)), 2),
+                         "shift_mm": round(sh, 2), "turn_deg": round(float(m.get("theta_deg", 0)), 2)})
+            if abs(float(m.get("theta_deg", 0))) > RUN_WARN_TURN_DEG:
+                item["warnings"].append(f"turned {m['theta_deg']:+.1f} deg")
+            if sh > RUN_WARN_SHIFT_MM:
+                item["warnings"].append(f"shifted {sh:.1f} mm from its slot point "
+                                        f"(X {m.get('dx', 0):+.1f}, Y {m.get('dy', 0):+.1f})")
+        elif r.get("note"):
+            item["note"] = r["note"]
+        out.append(item)
+    return out
+
+
+@app.post("/api/run/find")
+async def run_find(payload: dict | None = None) -> dict:
+    """Take a photo, find every array and say, per slot, how far it is shifted
+    and turned from where its slot point says, with a warning past the limits."""
+    await align_scan({})
+    reg_detect({})
+    return {"slots": _run_find_summary(), "photo": (hub.align_scan or {}).get("time")}
+
+
+@app.get("/api/run/find")
+def run_find_last() -> dict:
+    if not hub.align_scan:
+        return {"slots": [], "photo": None}
+    return {"slots": _run_find_summary(), "photo": hub.align_scan.get("time")}
+
+
+@app.post("/api/run/lc-over")
+def run_lc_over(payload: dict | None = None) -> dict:
+    """Move X and Y over the load cell at the current Z (Z does not move)."""
+    hub.require_idle()
+    lc = hub.cal.load_cell
+    if not lc.get("xy_set"):
+        raise HTTPException(400, "The load cell position is not set (Autonomous tab, Load cell row: Set here).")
+    _tip_xy()
+    hub.printer.move(x=float(lc["x"]), y=float(lc["y"]), speed_mm_s=30.0)
+    return position()
+
+
+def _lc_calibrate_here() -> dict:
+    """Load-cell Z calibration starting from where the tip is now (it must be
+    over the cell, a few mm above it): probes down at most the probe travel,
+    sets Z from the contact, then rises to safe Z. Needs no earlier Z."""
+    lc, zc, sp = hub.cal.load_cell, hub.machine.zcal, hub.machine.speeds
+    if not lc.get("xy_set"):
+        raise HTTPException(400, "The load cell position is not set (Autonomous tab, Load cell row).")
+    if not getattr(hub.loadcell, "scaled", True):
+        raise HTTPException(400, "Scale the load cell first (known mass, once).")
+    p = hub.printer.position()
+    if not all(a in p.homed for a in "xyz"):
+        raise HTTPException(400, "The printer needs X, Y and Z known (Home XY; lift Z if it was forgotten).")
+    if abs(p.x - float(lc["x"])) > 3 or abs(p.y - float(lc["y"])) > 3:
+        raise HTTPException(400, "Move over the load cell first (button 'Move over the load cell').")
+    start_z = float(p.z)
+    hub.guard.set_floor(start_z - float(zc["max_travel_mm"]) - 1.0)        # may go down only this far
+    try:
+        r = zhomemod.probe(hub.printer, hub.loadcell, lc, zc, sp, start_z=start_z)
+    except (GripFailed, OverForce) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    st = _zhome_settings()
+    new_z = zhomemod.declare(hub.printer._inner if hasattr(hub.printer, "_inner") else hub.printer,
+                             float(st["ref_z"]), r.stepped_z, r.contact_z)
+    _wait_z(new_z)
+    hub.guard.reset_reference(None)
+    _patch_calibration({"zhome": {"ref": hub.guard.ref, "homed_at": time.time(), "last_check": None,
+                                  "first_contact_z_before": round(r.contact_z, 4)}})
+    st = _zhome_settings()
+    hub.guard.set_floor(zhomemod.floor_z(st))
+    _patch_calibration(zhomemod.patch_for(st, hub.cal.raw.get("autonomous"), hub.cal.raw.get("scrub"), hub.guard.ref))
+    safe = zhomemod.absolute(st, "safe_mm") or (float(st["ref_z"]) + 10.0)
+    hub.printer.move(z=safe, speed_mm_s=min(float(sp.get("z_lift", 10.0)), 10.0))
+    return {"contact_z_before": round(r.contact_z, 4), "force_n": round(r.force_n, 3), "ref_z": st["ref_z"],
+            "floor": hub.guard.floor}
+
+
+@app.post("/api/run/lc-calibrate")
+def run_lc_calibrate(payload: dict | None = None) -> dict:
+    hub.require_idle()
+    hub.stop_sampler()
+    _loadcell_alive()
+    return _lc_calibrate_here()
+
+
+@app.post("/api/run/one")
+def run_one(payload: dict) -> dict:
+    """Grab swab N and scrub substrate (slot) K with it, on the array the camera
+    found: {slot, swab}. Refused if that array is turned or shifted past the
+    limits, unless {use_anyway: true}."""
+    hub.require_idle()
+    hub.stop_sampler()
+    k = int(payload.get("slot") or 1)
+    n = int(payload.get("swab") or 1)
+    if not 1 <= n <= automod.SWAB_COUNT:
+        raise HTTPException(400, f"swab 1-{automod.SWAB_COUNT}")
+    cell = next((c for c in _grid_plan()["cells"] if c["slot"] == k), None)
+    if cell is None or cell["corner"] is None:
+        raise HTTPException(400, f"Slot {k} has no saved point.")
+    st = _zhome_settings()
+    z = zhomemod.absolute(st, "slide_mm")
+    if z is None:
+        raise HTTPException(400, "Set the glass height first (Calibrate, Heights).")
+    r = _reg_slot(k, cell=cell)
+    m = r.get("measure")
+    summ = next((x for x in _run_find_summary() if x["slot"] == k), {})
+    if not m:
+        raise HTTPException(409, f"Substrate {k}: no array found on the last photo. Press 'Find arrays' "
+                                 "with a substrate in that slot.")
+    if (summ.get("warnings") or r.get("status") == "flagged") and not payload.get("use_anyway"):
+        raise HTTPException(409, f"Substrate {k}: " + "; ".join(summ.get("warnings") or ["outside the limits"])
+                            + ". Check it, then press Run again to use it anyway.")
+    s = regmod.corrected_settings(_shifted_bridges(_slot_settings(k), r.get("bridge_shift_mm")), cell["corner"],
+                                  m["origin_actual"], m["theta_deg"], hub.machine.axes, float(z), _reg_ref())
+    safe = float(zhomemod.absolute(st, "safe_mm") or _auto_settings().get("safe_z") or 0)
+    before = []
+    if payload.get("calibrate", True):
+        def cal() -> None:
+            p = hub.printer.position()
+            lc = hub.cal.load_cell
+            if abs(p.x - float(lc["x"])) > 3 or abs(p.y - float(lc["y"])) > 3:
+                raise routinemod.RoutineError("Move over the load cell (a few mm above it) before Run.")
+            _lc_calibrate_here()
+        before = [("Calibrate Z on the load cell", cal)]
+        _loadcell_alive()
+    try:
+        # Z is calibrated on the load cell first, so the older Z-frame tags don't apply; the floor
+        # is the one the heights give (the guard enforces it on every move while running)
+        hub.thread = hub.routine2.start_simple(_auto_settings(), n - 1, f"substrate {k}", s, None,
+                                                zhomemod.floor_z(st), lambda: zhomemod.park(hub.printer, safe), before,
+                                                auto_fn=_auto_settings)
+    except (routinemod.RoutineError, scrubmod.ScrubError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return hub.routine2.status.as_dict()
+
+
 @app.post("/api/run/scrub")
 def run_scrub_slots(payload: dict) -> dict:
     """Scrub only (swab already in the jaws) on the given slots, one after the
