@@ -492,3 +492,29 @@ def test_guided_camera_from_slot_corner_closeups(reg):
     cam = j.json()["camera"]
     assert cam["points"] == 4 and cam["worst_mm"] is not None and cam["worst_mm"] < 0.5
     assert reg.post("/api/cal/pair-slots", json={"marks": marks[:1]}).status_code == 400
+
+
+def test_teach_slots_with_the_camera(reg):
+    """Click the mark on a close-up, go there (lift, XY, lower last), save: the slot
+    point is the tip, and after two slots the camera points are those pairs."""
+    srv = reg.server
+    pr = srv.hub.printer
+    pr.move(z=60.0)
+    cs = {c["slot"]: c for c in reg.get("/api/cal/corners?wide=1").json()["slots"]}
+    ks = sorted(cs)[:2]
+    for k in ks:
+        tgt = [cs[k]["point"][0] + 0.4, cs[k]["point"][1] - 0.3]
+        r = reg.post("/api/cal/teach/go", json={"slot": k, "mm": tgt})
+        assert r.status_code == 200, r.text
+        p = pr.position()
+        assert [p.x, p.y] == pytest.approx(tgt, abs=0.01)
+        pr.move(x=tgt[0] - 0.2, y=tgt[1])                    # jogged onto the real mark
+        j = reg.post("/api/cal/teach/save", json={"slot": k})
+        assert j.status_code == 200, j.text
+        assert j.json()["teach"]["pairs"][str(k)]["est_err_mm"] == pytest.approx(0.2, abs=0.01)
+    cam = j.json()["camera"]
+    assert cam["points"] == 2
+    pts = [q["xy"] for q in j.json()["slots"]["points"] if q["slot"] in ks]
+    assert len(pts) == 2
+    assert reg.post("/api/cal/teach/reset").status_code == 200
+    assert reg.get("/api/cal/teach").json()["teach"]["pairs"] == {}

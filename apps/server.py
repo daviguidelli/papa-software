@@ -5947,7 +5947,7 @@ CAL_CROP = (-8.0, -8.0, 17.0, 17.0)     # around a slot point (mm): the glass ru
 
 
 @app.get("/api/cal/corners")
-def cal_corners(ppm: float = 14.0) -> dict:
+def cal_corners(ppm: float = 14.0, wide: int = 0) -> dict:
     """A close-up of every slot's corner on the last photo, square to the printer
     (X right, Y up), with the red mark found near the saved slot point. Clicks on
     a close-up are in its own mm frame (bounds) and are paired by /api/cal/pair-slots."""
@@ -5962,11 +5962,12 @@ def cal_corners(ppm: float = 14.0) -> dict:
         if c["corner"] is None:
             continue
         sx, sy = float(c["corner"][0]), float(c["corner"][1])
-        b = (sx + CAL_CROP[0], sy + CAL_CROP[1], sx + CAL_CROP[2], sy + CAL_CROP[3])
+        cr = (-16.0, -16.0, 24.0, 24.0) if wide else CAL_CROP
+        b = (sx + cr[0], sy + cr[1], sx + cr[2], sy + cr[3])
         img = _mm_image(sc, *b, ppm)
         if img is None:
             raise HTTPException(409, "No camera mapping yet: pair 2 points first (or run the set-up script).")
-        red = combmod.find_red_mark(img, ppm, b, (sx, sy), radius_mm=6.0)
+        red = combmod.find_red_mark(img, ppm, b, (sx, sy), radius_mm=12.0 if wide else 6.0)
         out.append({"slot": c["slot"], "point": [round(sx, 3), round(sy, 3)], "bounds": [round(v, 3) for v in b],
                     "ppm": ppm, "red": red, "image": _jpeg(cv2.cvtColor(img, cv2.COLOR_RGB2BGR), 85)})
     return {"slots": out, "photo": {"time": sc.get("time")}}
@@ -6013,6 +6014,109 @@ def cal_pair_slots(payload: dict) -> dict:
     out = _run_setup()
     out["paired"] = [int(mk["slot"]) for mk in marks]
     return out
+
+
+# Teaching slots with the camera: click the mark on a close-up, the tip goes there,
+# jog to fix, save. Each save is a slot point and a camera point; once two slots are
+# taught this way they replace the old camera points, so each next "go" is closer.
+
+def _teach() -> dict:
+    return dict(_master().get("cal_teach") or {"pairs": {}, "pending": {}})
+
+
+def _teach_put(t: dict) -> None:
+    m = _master()
+    m["cal_teach"] = t
+    _save_master(m)
+
+
+def _view_to_original(q: Any, sc: dict) -> list:
+    view = _view_image(sc)
+    H, W = view.shape[:2]
+    size = next((list(sz) for sz in corrmod.PHOTO_MODES if corrmod.get_correction(sz).output_size == (W, H)), None)
+    if size is None:
+        raise HTTPException(400, "this photo's size has no lens calibration")
+    return [corrmod.get_correction(size).to_original(q)[0].round(2).tolist(), size]
+
+
+@app.post("/api/cal/teach/go")
+def cal_teach_go(payload: dict) -> dict:
+    """{slot, mm: [x, y]} clicked on the slot's close-up: lift, move over that
+    point, then come down to 3 mm above the glass (lowering last). The clicked
+    photo spot is kept for when the slot is saved."""
+    hub.require_idle()
+    sc = _scan_or_400()
+    k = int(payload.get("slot") or 0)
+    try:
+        x, y = float(payload["mm"][0]), float(payload["mm"][1])
+    except (KeyError, TypeError, ValueError, IndexError) as exc:
+        raise HTTPException(400, "slot and mm: [x, y]") from exc
+    q = _mm_to_view([[x, y]], sc)
+    if q is None:
+        raise HTTPException(409, "No camera mapping to place the close-ups.")
+    orig, size = _view_to_original(q, sc)
+    t = _teach()
+    t.setdefault("pending", {})[str(k)] = {"px": orig, "size": size, "est": [round(x, 3), round(y, 3)]}
+    _teach_put(t)
+    out = _go_above(x, y, payload)
+    slide = zhomemod.absolute(_zhome_settings(), "slide_mm")
+    mount = (_camera_heights() or {}).get("mount_mm")
+    hover = 3.0 + (float(mount) if mount is not None else 8.0)      # clear of the mount tops even if a bit off
+    p = hub.printer.position()
+    if slide is not None and "z" in p.homed and p.z > slide + hover:
+        hub.printer.move(z=float(slide) + hover, speed_mm_s=min(float(hub.machine.speeds.get("z_lift", 10.0)), 5.0))
+        out["z"] = round(float(slide) + hover, 3)
+    out["hover_mm"] = hover
+    return out
+
+
+@app.post("/api/cal/teach/save")
+def cal_teach_save(payload: dict) -> dict:
+    """{slot}: the tip is on the red mark. Saves it as the slot point and pairs
+    the clicked photo spot with it; two or more such pairs become the camera points."""
+    k = int(payload.get("slot") or 0)
+    routine3x3_slot_corner({"slot": k, "here": True})
+    import math
+
+    x, y = _tip_xy()
+    t = _teach()
+    pend = (t.get("pending") or {}).pop(str(k), None)
+    note = ""
+    if pend:
+        t.setdefault("pairs", {})[str(k)] = {"px": pend["px"], "size": pend["size"], "mm": [x, y],
+                                             "est_err_mm": round(math.hypot(x - pend["est"][0], y - pend["est"][1]), 3)}
+    else:
+        note = "Saved the slot point; no close-up click for it, so the camera did not learn from this one."
+    _teach_put(t)
+    pairs = list((t.get("pairs") or {}).values())
+    if len(pairs) >= 2:
+        size = pairs[-1]["size"]
+        same = [v for v in pairs if v["size"] == size]
+        gz = _glass_z()
+        m = _master()
+        if m.pop("cam_fit", None) is not None:
+            _save_master(m)
+        _patch_calibration({"detection": {"camera_to_machine": {
+            "points_px": [v["px"] for v in same], "points_mm": [v["mm"] for v in same],
+            "points_z": [gz] * len(same), "points_level": ["glass"] * len(same), "photo_size": size}}})
+    out = _run_setup()
+    out["teach"] = {"pairs": {kk: {"mm": v["mm"], "est_err_mm": v.get("est_err_mm")} for kk, v in (t.get("pairs") or {}).items()},
+                    "note": note}
+    return out
+
+
+@app.post("/api/cal/teach/reset")
+def cal_teach_reset() -> dict:
+    """Start the camera teaching over (the camera points stay until two new slots are saved)."""
+    _teach_put({"pairs": {}, "pending": {}})
+    return {"teach": {"pairs": {}}}
+
+
+@app.get("/api/cal/teach")
+def cal_teach_info() -> dict:
+    t = _teach()
+    return {"teach": {"pairs": {k: {"mm": v["mm"], "est_err_mm": v.get("est_err_mm")} for k, v in (t.get("pairs") or {}).items()},
+                      "pending": list((t.get("pending") or {}).keys())}}
 
 
 # ---------- Run tab: everything in one place ----------
