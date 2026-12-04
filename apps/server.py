@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 
 from papa import config as cfgmod
+from papa.hw.moonraker import MoonrakerError
 from papa.hw import make_camera, make_gripper, make_loadcell, make_printer
 from papa.ops.geometry import square, to_machine
 from papa.ops import autonomous as automod
@@ -6872,6 +6873,17 @@ async def timeout_error(_req: Any, exc: TimeoutError) -> JSONResponse:
         msg = ("Load cell: the HX711 amplifier did not answer. Check its 4 wires to the Pi (VCC, GND, DAT, CLK) "
                "and the 4 to the load cell are firmly seated, then try again.")
     return JSONResponse({"error": msg}, status_code=503)
+
+
+@app.exception_handler(MoonrakerError)
+async def printer_error(_req: Any, exc: MoonrakerError) -> JSONResponse:
+    m = str(exc)
+    hint = ""
+    if "shutdown" in m.lower():
+        hint = " The printer is shut down (E-stop or error): restart it (firmware restart), then lift Z."
+    elif "home" in m.lower():
+        hint = " The printer has forgotten its position."
+    return JSONResponse({"error": "Printer: " + m[:300] + hint}, status_code=409)
 
 
 @app.exception_handler(ZFloorError)
