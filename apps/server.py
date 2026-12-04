@@ -1046,6 +1046,7 @@ def loadcell_live(since: int = 0, limit: int = 2000) -> dict:
 def tare() -> dict:
     hub.require_idle()
     hub.stop_sampler()
+    getattr(hub.loadcell, "wake", lambda: None)()
     getattr(hub.loadcell, "settle", lambda: True)()
     counts = hub.loadcell.tare()
     _patch_calibration({"load_cell": {"tare_counts": int(counts)}})
@@ -1056,6 +1057,7 @@ def tare() -> dict:
 def scale(payload: dict) -> dict:
     hub.require_idle()
     hub.stop_sampler()
+    getattr(hub.loadcell, "wake", lambda: None)()
     g = float(payload.get("grams", 0))
     return {"scale_counts_per_g": hub.loadcell.calibrate_with_known_weight(g)}
 
@@ -1071,6 +1073,7 @@ def loadcell_calibrate(payload: dict) -> dict:
     if not g > 0:
         raise HTTPException(400, "Enter the known mass in grams")
     lc = hub.loadcell
+    getattr(lc, "wake", lambda: None)()
     sc = lc.calibrate_with_known_weight(g)
     if abs(sc) < 1e-6:
         raise HTTPException(400, "No change in the reading: is the mass on the cell, and was the cell tared empty first?")
@@ -6467,6 +6470,15 @@ async def camera_stuck(_req: Any, exc: CameraStuck) -> JSONResponse:
                                 "Restart the server (Software panel) once the job has stopped. "
                                 "If it keeps happening, check the camera ribbon cable.")
     return JSONResponse({"error": msg, "restarting": restarting}, status_code=503)
+
+
+@app.exception_handler(TimeoutError)
+async def timeout_error(_req: Any, exc: TimeoutError) -> JSONResponse:
+    msg = str(exc) or "timed out"
+    if "HX711" in msg:
+        msg = ("Load cell: the HX711 amplifier did not answer. Check its 4 wires to the Pi (VCC, GND, DAT, CLK) "
+               "and the 4 to the load cell are firmly seated, then try again.")
+    return JSONResponse({"error": msg}, status_code=503)
 
 
 @app.exception_handler(ZFloorError)
