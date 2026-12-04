@@ -32,13 +32,17 @@ def _no(why: str) -> None:
 
 
 def copper_dark(rgb: np.ndarray) -> np.ndarray:
-    """0..255: how dark and not-blue each pixel is (copper lines on pale glass)."""
+    """0..255: how copper-like each pixel is, by colour strength (saturation),
+    not brightness: dark brown and bright gold copper are both strongly
+    coloured, while pale glass, the cream mount and grey metal are weakly
+    coloured whatever the exposure. Blue is never copper."""
     f = rgb.astype(np.float32)
     r, g, b = f[..., 0], f[..., 1], f[..., 2]
-    gray = 0.299 * r + 0.587 * g + 0.114 * b
-    d = 255.0 - gray
-    d[b > r + 15.0] = 0.0                      # blue mounts / tape are dark too, but are not copper
-    d[(r - g) < 4.0] = 0.0                     # nor is grey metal (the clip): copper is warm, red above green
+    mx = np.maximum(np.maximum(r, g), b)
+    mn = np.minimum(np.minimum(r, g), b)
+    d = 255.0 * (mx - mn) / np.maximum(mx, 1.0)
+    d[r < b + 10.0] = 0.0                      # copper is warm: red well above blue (blue tape, glass tint are not)
+    d[(r - g) < 4.0] = 0.0                     # grey metal (the clip) and greenish glass are not copper
     return np.clip(d, 0, 255).astype(np.uint8)
 
 
@@ -87,10 +91,10 @@ def find_comb(rgb: np.ndarray, ppm: float, bounds_mm: tuple[float, float, float,
     H, W = rgb.shape[:2]
     dark = copper_dark(rgb)
     thr, _ = cv2.threshold(dark, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    thr = max(float(thr), 120.0)               # copper lines are dark (grey below ~135); pale tan glass is not
+    thr = max(float(thr), 100.0)               # copper is strongly coloured; the cream mount and glass are not
     mask = (dark > thr).astype(np.uint8)
     if mask.mean() < 0.01:
-        return _no("no dark copper-coloured area here")
+        return _no("no copper-coloured area here")
     if expect_centre_mm is not None:
         cu = (float(expect_centre_mm[0]) - x0) * ppm
         cv_ = (y1 - float(expect_centre_mm[1])) * ppm
@@ -151,8 +155,8 @@ def find_comb(rgb: np.ndarray, ppm: float, bounds_mm: tuple[float, float, float,
     if len(gaps) >= 2 and float(gaps.std() / max(1e-6, gaps.mean())) > 0.35:
         return _no("the rows are unevenly spaced, not fingers")
     fill = float(rot[r0:r1 + 1, c0:c1 + 1].mean())
-    if not 0.2 <= fill <= 0.85:
-        return _no(f"copper covers {fill * 100:.0f} % of the box (an array is 20-85 %)")
+    if not 0.12 <= fill <= 0.85:
+        return _no(f"copper covers {fill * 100:.0f} % of the box (an array is 12-85 %)")
     sw, sh = (c1 + 1 - c0) / ppm, (r1 + 1 - r0) / ppm
     if expect_size_mm is not None:
         ex, ey = (float(v) for v in expect_size_mm)
@@ -181,7 +185,7 @@ def find_red_mark(rgb: np.ndarray, ppm: float, bounds_mm: tuple[float, float, fl
     x0, y0, x1, y1 = (float(v) for v in bounds_mm)
     f = rgb.astype(np.int16)
     r, g, b = f[..., 0], f[..., 1], f[..., 2]
-    m = ((r - g > 35) & (r - b > 30) & (r > 90)).astype(np.uint8)
+    m = ((r - g > 35) & (r - b > 30) & (r > 90) & (g - b < 30)).astype(np.uint8)   # red pen: green ~ blue; copper/gold has green well above blue
     n, lab, stats, cent = cv2.connectedComponentsWithStats(m, 8)
     best, best_d = None, None
     for i in range(1, n):
