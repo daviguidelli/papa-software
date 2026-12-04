@@ -7,6 +7,15 @@ import pytest
 from tests.test_validate import api, saved  # noqa: F401  (fixture)
 
 
+
+def _sim_home_xy():
+    """Test set-up only: X and Y homed in the simulator with Z left as it was
+    (the real Home XY always lifts Z to 200 first; that is tested on its own)."""
+    from apps import server as srv
+    pr = srv.hub.printer
+    inner = getattr(pr, "_inner", pr)
+    inner.script("G28 X Y")
+
 def wait_done(client, timeout=10.0):
     end = time.time() + timeout
     while time.time() < end:
@@ -24,7 +33,7 @@ def moves(client):
 
 @pytest.fixture
 def taught(api):
-    api.post("/api/machine/home", json={"axes": "XY", "z_unknown_ok": True})
+    _sim_home_xy()
     api.post("/api/machine/set_z", json={"z": 100.0, "up_mm": 100.0})
     api.post("/api/guard/floor", json={"z": 20.0})
     api.post("/api/machine/move", json={"x": 40, "y": 60, "z": 40, "speed_mm_s": 100})

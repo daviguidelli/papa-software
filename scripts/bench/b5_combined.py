@@ -18,6 +18,19 @@ from papa.ops.zcal import GripFailed, OverForce, calibrate_z
 from ._common import Report, main
 
 
+
+def _z_now_for_home(p):
+    """Z must lift to 200 mm before X and Y home; if Z is not known, ask for
+    the toolhead's current height so it can lift first."""
+    if "z" in p.position().homed:
+        return None
+    while True:
+        a = input("  Z is not known. Type the toolhead's current height in mm (it lifts to 200 before X/Y home): ")
+        try:
+            return float(a)
+        except ValueError:
+            print("  a number, please")
+
 def run() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cell-x", type=float, required=True)
@@ -33,7 +46,7 @@ def run() -> int:
     lc = make_loadcell(m, cal, p)
     g = make_gripper(m, cal)
 
-    p.home()
+    p.home(z_now=_z_now_for_home(p))
     g.open()
     input("  put a swab between the jaws, Enter to close ")
     g.close()

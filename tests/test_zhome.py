@@ -7,6 +7,15 @@ from tests.test_align_api import aligned  # noqa: F401  (fixture)
 from tests.test_validate import api, saved  # noqa: F401  (fixture)
 
 
+
+def _sim_home_xy():
+    """Test set-up only: X and Y homed in the simulator with Z left as it was
+    (the real Home XY always lifts Z to 200 first; that is tested on its own)."""
+    from apps import server as srv
+    pr = srv.hub.printer
+    inner = getattr(pr, "_inner", pr)
+    inner.script("G28 X Y")
+
 def moves(client):
     return [ln for ln in client.server.hub.printer._inner.log if ln.upper().startswith(("G0 ", "G1 "))]
 
@@ -34,7 +43,7 @@ def homed_cell(aligned):
     c = aligned
     mock = c.server.hub.printer._inner
     mock.speed_factor = 0
-    c.post("/api/machine/home", json={"axes": "XY", "z_unknown_ok": True})
+    _sim_home_xy()
     c.post("/api/machine/set_z", json={"z": 100.0, "up_mm": 100.0})
     c.post("/api/guard/floor", json={"z": 20.0})
     c.post("/api/machine/move", json={"x": 30, "y": 40, "z": 60, "speed_mm_s": 100})
@@ -294,7 +303,7 @@ def test_grid_rows_can_be_flipped_to_plus_y(homed_cell):
 
 def test_grid_check_without_known_z_asks_then_moves_xy_only(api):
     c = api
-    c.post("/api/machine/home", json={"axes": "XY", "z_unknown_ok": True})
+    _sim_home_xy()
     c.post("/api/machine/move", json={"x": 182, "y": 91, "speed_mm_s": 100})
     c.post("/api/slide/corner", json={"id": 1})
     r = c.post("/api/routine3x3/check", json={"slots": [3], "dwell_s": 0})

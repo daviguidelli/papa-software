@@ -41,7 +41,7 @@ def _orchestrator(dxf: str, slides: list[int]) -> Orchestrator:
     machine = cfgmod.load_machine()
     cal = cfgmod.load_calibration()
     printer = make_printer(machine)
-    printer.home()
+    printer.home()          # refuses unless Z is known: it lifts to 200 mm before X and Y home
     loadcell = make_loadcell(machine, cal, printer)
     if hasattr(loadcell, "contact_z"):
         loadcell.contact_z = cal.load_cell["z_safe"] - 5.0
