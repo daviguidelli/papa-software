@@ -49,6 +49,14 @@ def swab_xy(settings: dict[str, Any], n: int) -> tuple[float, float] | None:
     return float(p["x"]) + n * float(st.get("x", 0.0)), float(p["y"]) + n * float(st.get("y", 0.0))
 
 
+def swab_z(settings: dict[str, Any], n: int) -> float | None:
+    """Swab n's own grip height (absolute Z) when one was saved, else None."""
+    sw = settings.get("swabs") or []
+    if 0 <= n < len(sw) and sw[n] and sw[n].get("z") is not None:
+        return float(sw[n]["z"])
+    return None
+
+
 class AutoError(RuntimeError):
     pass
 

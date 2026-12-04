@@ -2751,6 +2751,7 @@ function calPaint(){const a=CAL.info;if(!a)return;const ha=a.heights_abs||{},f=v
   const box=$('#calSwabs');if(!box.contains(document.activeElement))box.innerHTML=a.swabs.map(w=>`<div style="border:1px solid var(--line);padding:6px;border-radius:4px;${w.own?'':'opacity:.75'}">
     <div class="row" style="justify-content:space-between"><b>Swab ${w.n}</b><span class="muted" style="font-size:10.5px">${w.own?'taught':(w.xy?'from step':'not set')}</span></div>
     <div class="row" style="gap:3px;margin-top:4px;font-size:11.5px;align-items:center">X<input type="number" step="0.01" data-swx="${w.n}" value="${w.xy?w.xy[0]:''}" style="width:64px">Y<input type="number" step="0.01" data-swy="${w.n}" value="${w.xy?w.xy[1]:''}" style="width:64px"></div>
+    <div class="row" style="gap:3px;margin-top:4px;font-size:11.5px;align-items:center">Z<input type="number" step="0.01" data-swz="${w.n}" value="${w.z==null?'':w.z}" placeholder="pickup" style="width:64px" title="Grip height (absolute Z). Empty: the pickup height from the load cell"></div>
     <div class="row" style="gap:3px;margin-top:4px;flex-wrap:wrap"><button class="sm" data-swsave="${w.n}">Save</button><button class="sm" data-swhere="${w.n}">Tip here</button><button class="sm" data-swgo="${w.n}">Go above</button></div></div>`).join('');
   const b=a.bin||{};$('#calBin').innerHTML=`<span style="font-size:13px">X</span><input type="number" step="0.01" id="calBX" value="${b.xy?b.xy[0]:''}" style="width:90px"><span style="font-size:13px">Y</span><input type="number" step="0.01" id="calBY" value="${b.xy?b.xy[1]:''}" style="width:90px">
     <button class="sm" id="calBSave">Save</button><button class="sm" id="calBHere">Tip here</button><button class="sm" id="calBGo">Go above</button><span class="muted" style="font-size:12.5px">${b.xy?'':'not set'}</span>`}
@@ -2758,7 +2759,7 @@ async function calGo(kind,n){if(!confirm(`Lift, then move above ${kind}${n?' '+n
   run(`Above ${kind}${n?' '+n:''}`,async()=>{try{await post('/api/cal/goto',{kind,n})}
     catch(e){if(/Z is not known/.test(e.message||'')&&confirm((e.message||'')+'\n\nMove X and Y only?'))await post('/api/cal/goto',{kind,n,z_unknown_ok:true});else throw e}})}
 document.addEventListener('click',e=>{const t=e.target;let b;
-  if((b=t.closest('[data-swsave]'))){const n=+b.dataset.swsave;run(`Swab ${n} saved`,async()=>{CAL.info=await post('/api/cal/swab',{n,x:+$(`[data-swx="${n}"]`).value,y:+$(`[data-swy="${n}"]`).value});document.activeElement.blur();calPaint()})}
+  if((b=t.closest('[data-swsave]'))){const n=+b.dataset.swsave;run(`Swab ${n} saved`,async()=>{const zv=$(`[data-swz="${n}"]`).value;CAL.info=await post('/api/cal/swab',{n,x:+$(`[data-swx="${n}"]`).value,y:+$(`[data-swy="${n}"]`).value,...(zv===''?{}:{z:+zv})});document.activeElement.blur();calPaint()})}
   else if((b=t.closest('[data-swhere]'))){const n=+b.dataset.swhere;if(confirm(`Save the tip's X and Y as swab ${n}?`))run(`Swab ${n} saved`,async()=>{CAL.info=await post('/api/cal/swab',{n,here:true});calPaint()})}
   else if((b=t.closest('[data-swgo]')))calGo('swab',+b.dataset.swgo);
   else if(t.closest('#calBSave'))run('Bin saved',async()=>{CAL.info=await post('/api/cal/bin',{x:+$('#calBX').value,y:+$('#calBY').value});calPaint()});

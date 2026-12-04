@@ -462,3 +462,16 @@ def test_teach_directions_and_check_against_the_tip(reg):
     j = reg.post("/api/cal/check", json=dict(zip("xy", px(reg, (150.3, 120.0))))).json()
     assert j["err_mm"] == pytest.approx(0.3, abs=0.05) and j["dx"] == pytest.approx(0.3, abs=0.05)
     assert reg.post("/api/cal/dirs", json={"clear": True}).json()["camera"]["dirs"] is None
+
+
+def test_a_swab_keeps_its_own_grip_height(reg):
+    r = reg.post("/api/cal/swab", json={"n": 3, "x": 25, "y": 120, "z": 104})
+    assert r.status_code == 200, r.text
+    w = r.json()["swabs"][2]
+    assert w["xy"] == [25, 120] and w["z"] == 104
+    w = reg.post("/api/cal/swab", json={"n": 3, "x": 26, "y": 120}).json()["swabs"][2]
+    assert w["z"] == 104                                   # XY-only edits keep the height
+    from papa.ops import autonomous as automod
+    assert automod.swab_z(reg.server._auto_settings(), 2) == 104
+    j = reg.post("/api/cal/swab", json={"n": 1, "x": 21, "y": 120, "z": 104}).json()
+    assert reg.server._auto_settings()["pickup"]["z"] == 104

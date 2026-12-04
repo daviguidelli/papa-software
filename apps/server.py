@@ -6227,7 +6227,8 @@ def _cal_info() -> dict:
     for n in range(automod.SWAB_COUNT):
         own = sw[n] if n < len(sw) else None
         xy = automod.swab_xy(a, n)
-        swabs.append({"n": n + 1, "xy": [round(xy[0], 3), round(xy[1], 3)] if xy else None, "own": bool(own)})
+        swabs.append({"n": n + 1, "xy": [round(xy[0], 3), round(xy[1], 3)] if xy else None, "own": bool(own),
+                      "z": own.get("z") if own else None})
     b = a.get("bin")
     heights = {k: zhomemod.absolute(zs, k) for k in ("pickup_mm", "bin_mm", "slide_mm", "safe_mm")}
     return {"swabs": swabs, "bin": {"xy": [b["x"], b["y"]] if b else None, "z": b.get("z") if b else None},
@@ -6264,10 +6265,20 @@ def cal_swab(payload: dict) -> dict:
                 raise HTTPException(400, "x and y in mm, or here: true") from exc
         if not hub.machine.in_limits(x, y, hub.machine.limits["z"][1]):
             raise HTTPException(400, f"X {x} Y {y} is outside the machine limits")
+        old_z = (sw[n - 1] or {}).get("z")
         sw[n - 1] = {"x": x, "y": y}
+        if old_z is not None and payload.get("z") is None:
+            sw[n - 1]["z"] = old_z                       # keep its grip height when only XY changes
+        if payload.get("z") is not None:                 # this swab's own grip height (absolute Z)
+            zz = round(float(payload["z"]), 3)
+            if not hub.machine.in_limits(x, y, zz):
+                raise HTTPException(400, f"Z {zz} is outside the machine limits")
+            sw[n - 1]["z"] = zz
     upd: dict[str, Any] = {"swabs": sw}
     if n == 1 and sw[0]:
-        z = zhomemod.absolute(_zhome_settings(), "pickup_mm")
+        z = sw[0].get("z")
+        if z is None:
+            z = zhomemod.absolute(_zhome_settings(), "pickup_mm")
         if z is None:
             z = (a.get("pickup") or {}).get("z")
         upd["pickup"] = {"x": sw[0]["x"], "y": sw[0]["y"], "z": z}

@@ -142,6 +142,9 @@ class Routine2Runner(RoutineRunner):
             t = dict(auto_st["pickup"])
             xy = automod.swab_xy(auto_st, n)                 # its own taught XY, else pickup + n steps
             t["x"], t["y"] = xy
+            zs = automod.swab_z(auto_st, n)                   # its own grip height, if saved
+            if zs is not None:
+                t["z"] = zs
             if not self.machine.in_limits(t["x"], t["y"], t["z"]):
                 raise RoutineError(f"Swab {n + 1} would be outside the machine limits.")
             return self.auto.grip_steps({**auto_st, "pickup": t})
