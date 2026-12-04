@@ -435,3 +435,30 @@ def test_calibrate_tab_swabs_bin_xy_only(reg):
     assert (p.x, p.y) == pytest.approx((52.5, 61.25)) and p.z >= z0
     assert reg.post("/api/cal/goto", json={"kind": "bin"}).status_code == 200
     assert reg.post("/api/cal/swab", json={"n": 25, "x": 1, "y": 1}).status_code == 400
+
+
+def test_teach_directions_and_check_against_the_tip(reg):
+    """Three clicks on the head (start, after +X 20, after +Y 20) give which way
+    +X and +Y run in the photo; Check compares a clicked mark with the tip."""
+    srv = reg.server
+    pr = srv.hub.printer
+    pr.move(x=200.0, y=170.0)
+    r = reg.post("/api/cal/dirs/step", json={"dx": 20, "dy": 0, "z_unknown_ok": True})
+    assert r.status_code == 200, r.text
+    assert [pr.position().x, pr.position().y] == pytest.approx([220.0, 170.0])
+    assert reg.post("/api/cal/dirs/step", json={"dx": 100}).status_code == 400
+    p0 = px(reg, (200.0, 170.0))
+    p1 = px(reg, (220.0, 170.0))
+    p2 = px(reg, (220.0, 190.0))
+    r = reg.post("/api/cal/dirs", json={"p0": p0, "px": p1, "py": p2, "mm": 20})
+    assert r.status_code == 200, r.text
+    d = r.json()["camera"]["dirs"]
+    f = r.json()["camera"]["dirs_fit"]
+    for k in ("x", "y"):
+        assert np.dot(d[k], f[k]) / (np.linalg.norm(d[k]) * np.linalg.norm(f[k])) > 0.99
+    bad = reg.post("/api/cal/dirs", json={"p0": p0, "px": p1, "py": [p1[0] + (p1[0] - p0[0]), p1[1] + (p1[1] - p0[1])]})
+    assert bad.status_code == 400
+    pr.move(x=150.0, y=120.0)
+    j = reg.post("/api/cal/check", json=dict(zip("xy", px(reg, (150.3, 120.0))))).json()
+    assert j["err_mm"] == pytest.approx(0.3, abs=0.05) and j["dx"] == pytest.approx(0.3, abs=0.05)
+    assert reg.post("/api/cal/dirs", json={"clear": True}).json()["camera"]["dirs"] is None

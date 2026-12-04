@@ -461,6 +461,19 @@
         <img id="calLive" alt="Live camera" style="display:block;width:100%">
         <p class="muted" style="font-size:12px;margin:4px 8px">Live, straightened. Watch the tip while you jog; click marks on the photo below (take a new photo whenever things move).</p>
       </div>
+        <div id="calDirs" style="border:1px solid var(--line);border-radius:6px;padding:10px 12px">
+          <b style="font-size:14px">Find the directions</b> <span class="muted" id="calDirSum" style="font-size:12.5px"></span>
+          <p class="note" style="margin:4px 0 8px">Teaches the GUI how the photo sits on the machine, by moving the head instead of naming sides. Lift the tip clear of everything first (the head moves 20 mm in X, then 20 mm in Y; it never goes down). In each photo, click the <b>same spot on the head</b>: a screw, the nozzle, a corner.</p>
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <button id="calDir0">1 · Photo here</button>
+            <button id="calDir1" disabled>2 · Move +X 20 mm, photo</button>
+            <button id="calDir2" disabled>3 · Move +Y 20 mm, photo</button>
+            <button class="primary" id="calDirSave" disabled>Save directions</button>
+            <button id="calDirBack" disabled title="Move −X 20, −Y 20 back to where you started">Move back</button>
+            <button class="sm" id="calDirClear">Forget</button>
+          </div>
+          <p class="mono" id="calDirMsg" style="font-size:12.5px;margin:6px 0 0"></p>
+        </div>
         <div>
           <b style="font-size:14px">Camera points</b> <span class="muted" id="ruCamSum" style="font-size:12.5px"></span>
           <ol class="note" style="margin:6px 0 8px 18px;padding:0;line-height:1.6">
@@ -473,6 +486,10 @@
             <canvas id="ruCam" style="display:block;width:100%;height:100%"></canvas>
             <div style="position:absolute;right:8px;top:8px;display:flex;gap:4px"><button class="sm" id="ruCamFit">Fit</button></div>
             <p class="muted" id="ruCamEmpty" style="position:absolute;left:12px;top:8px;margin:0">Press Take photo first.</p>
+          </div>
+          <div class="row" style="gap:14px;margin-top:6px;align-items:center;flex-wrap:wrap">
+            <label class="rgInl"><input type="checkbox" id="ruMachView" checked> Turn the photo to match the jog arrows (→ is +X, ↑ is +Y)</label>
+            <label class="rgInl"><input type="checkbox" id="ruSlotsOn" checked> Show where the slot points say each slot is</label>
           </div>
           <div class="row" style="gap:10px;margin-top:8px;align-items:center;flex-wrap:wrap">
             <label class="rgInl">Mount tops are <input type="number" id="ruMountH" step="0.01"> mm above the glass top</label>
@@ -492,6 +509,10 @@
             <button id="ruGoto" disabled title="Lifts, then moves the tip just above the clicked point">Move tip above this point</button>
             <span class="mono muted" id="ruMark" style="font-size:12.5px">No mark clicked</span>
             <button class="sm" id="ruCamClear">Delete all points</button>
+          </div>
+          <div class="row" style="gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
+            <button id="calCheck" disabled title="Park the tip exactly on a mark, take a photo with it moved away or not, click the mark, then press">Check: the tip is parked on the mark I clicked</button>
+            <span class="mono" id="calCheckMsg" style="font-size:12.5px"></span>
           </div>
           <div id="ruPts" class="mono" style="font-size:12.5px;margin-top:6px"></div>
         </div>
@@ -2543,6 +2564,7 @@ $('#rgG').onclick=()=>{const q=alZq();if(q===null)return;run('Corrected G-code',
 window.addEventListener('resize',()=>{RG.view=null;rgDraw()});
 setInterval(()=>{if(!document.hidden&&$('#rgCard').offsetParent)rgLoad()},4000);
 // ======== Run tab: setup, photo, check, run ========
+var CALD={p:[null,null,null],want:null,moved:[0,0]};
 var RU={setup:null,img:null,full:[1,1],photoKey:null,z:1,ox:0,oy:0,mark:null,pan:null,status:null,timer:null};
 async function ruLoad(){try{RU.setup=await api('/api/run/setup')}catch(e){}ruPaintSetup();await rgLoad(true);ruPaintSetup();ruPhoto();ruPaintMap();ruPaintRun();ruPoll()}
 function ruPaintSetup(){const s=RU.setup;if(!s)return;const c=s.camera;
@@ -2574,25 +2596,56 @@ function ruPaintSetup(){const s=RU.setup;if(!s)return;const c=s.camera;
     <div class="row" style="justify-content:space-between"><b>Slot ${p.slot}</b><span class="muted" style="font-size:11px">${p.own?'saved':'filled in'}</span></div>
     <div class="row" style="gap:4px;margin-top:4px;align-items:center;font-size:12px"><span>X</span><input type="number" step="0.001" data-spx="${p.slot}" value="${p.xy?p.xy[0]:''}" style="width:78px"><span>Y</span><input type="number" step="0.001" data-spy="${p.slot}" value="${p.xy?p.xy[1]:''}" style="width:78px"></div>
     <div class="row" style="gap:4px;margin-top:4px"><button class="sm" data-spsave="${p.slot}">Save</button><button class="sm" data-sphere="${p.slot}">Tip here</button><button class="sm" data-spgo="${p.slot}" title="Lift, then move above this saved point (no lowering)">Go above</button></div></div>`).join('');
-  ruCamDraw()}
+  if(typeof calDirPaint==='function')calDirPaint();ruCamDraw()}
 // ---- camera photo for pairing marks (full-size px; the canvas only zooms)
 async function ruPhoto(){const a=RG.info;$('#ruPhotoInfo').textContent=a&&a.photo?`photo ${a.photo.time}`:'no photo yet';
   const key=a&&a.photo?a.photo.scan_id+'|'+a.photo.time:null;$('#ruCamEmpty').hidden=!!key;
   if(!key||key===RU.photoKey)return;RU.photoKey=key;
   try{const p=await api('/api/reg/photo');RU.full=p.full;const im=new Image();im.onload=()=>{RU.img=im;ruCamFit()};im.src=p.image}catch(e){}}
+// orientation: the photo drawn so printer +X is right and +Y is up (view = O·photo + t)
+function ruDirs(){const c=RU.setup&&RU.setup.camera;return c?(c.dirs||c.dirs_fit||null):null}
+function ruOrient(){const d=ruDirs();if(!d||!$('#ruMachView').checked)return [1,0,0,1];
+  const nx=Math.hypot(d.x[0],d.x[1])||1,ny=Math.hypot(d.y[0],d.y[1])||1;let best=[1,0,0,1],bs=-1e9;
+  for(const O of [[1,0,0,1],[-1,0,0,1],[1,0,0,-1],[-1,0,0,-1],[0,1,1,0],[0,-1,1,0],[0,1,-1,0],[0,-1,-1,0]]){
+    const sc=(O[0]*d.x[0]+O[1]*d.x[1])/nx-(O[2]*d.y[0]+O[3]*d.y[1])/ny;if(sc>bs){bs=sc;best=O}}
+  return best}
+function ruTf(){const O=ruOrient(),W=RU.full[0],H=RU.full[1];
+  const cs=[[0,0],[W,0],[0,H],[W,H]].map(p=>[O[0]*p[0]+O[1]*p[1],O[2]*p[0]+O[3]*p[1]]);
+  return {O,tx:-Math.min(...cs.map(p=>p[0])),ty:-Math.min(...cs.map(p=>p[1])),size:O[1]?[H,W]:[W,H],key:O.join()}}
+const ruV=(p,T)=>{T=T||ruTf();return [T.O[0]*p[0]+T.O[1]*p[1]+T.tx,T.O[2]*p[0]+T.O[3]*p[1]+T.ty]};
+const ruP=(v,T)=>{T=T||ruTf();const a=v[0]-T.tx,b=v[1]-T.ty;return [T.O[0]*a+T.O[2]*b,T.O[1]*a+T.O[3]*b]};
 function ruCamSize(){const c=$('#ruCam'),r=$('#ruCamView').getBoundingClientRect(),d=window.devicePixelRatio||1;
   if(c.width!==Math.round(r.width*d)||c.height!==Math.round(r.height*d)){c.width=Math.round(r.width*d);c.height=Math.round(r.height*d)}return{w:r.width,h:r.height,d}}
-function ruCamFit(){const v=ruCamSize();if(!v.w||!v.h){RU.needFit=true;return}RU.needFit=false;RU.z=Math.min(v.w/RU.full[0],v.h/RU.full[1]);RU.ox=(v.w-RU.full[0]*RU.z)/2;RU.oy=(v.h-RU.full[1]*RU.z)/2;ruCamDraw()}
-function ruCamDraw(){const c=$('#ruCam');if(!c.offsetParent)return;if(RU.img&&(RU.needFit||!(RU.z>0))){const v=ruCamSize();if(v.w&&v.h){RU.needFit=false;RU.z=Math.min(v.w/RU.full[0],v.h/RU.full[1]);RU.ox=(v.w-RU.full[0]*RU.z)/2;RU.oy=(v.h-RU.full[1]*RU.z)/2}}const v=ruCamSize(),x=c.getContext('2d');
+function ruCamFit(){const v=ruCamSize();if(!v.w||!v.h){RU.needFit=true;return}RU.needFit=false;const T=ruTf(),F=T.size;RU.tfKey=T.key;
+  RU.z=Math.min(v.w/F[0],v.h/F[1]);RU.ox=(v.w-F[0]*RU.z)/2;RU.oy=(v.h-F[1]*RU.z)/2;ruCamDraw()}
+function ruCamDraw(){const c=$('#ruCam');if(!c.offsetParent)return;const T=ruTf();
+  if(RU.img&&(RU.needFit||!(RU.z>0)||RU.tfKey!==T.key)){const v=ruCamSize();if(v.w&&v.h){RU.needFit=false;RU.tfKey=T.key;const F=T.size;RU.z=Math.min(v.w/F[0],v.h/F[1]);RU.ox=(v.w-F[0]*RU.z)/2;RU.oy=(v.h-F[1]*RU.z)/2}}
+  const v=ruCamSize(),x=c.getContext('2d');
   x.setTransform(v.d,0,0,v.d,0,0);x.fillStyle='#111';x.fillRect(0,0,v.w,v.h);
-  x.setTransform(v.d*RU.z,0,0,v.d*RU.z,v.d*RU.ox,v.d*RU.oy);if(RU.img)x.drawImage(RU.img,0,0,RU.full[0],RU.full[1]);
-  const lw=1/RU.z,cross=(p,col,lab)=>{x.strokeStyle=col;x.lineWidth=2*lw;x.beginPath();x.moveTo(p[0]-12*lw,p[1]);x.lineTo(p[0]+12*lw,p[1]);x.moveTo(p[0],p[1]-12*lw);x.lineTo(p[0],p[1]+12*lw);x.stroke();
+  x.setTransform(v.d*RU.z,0,0,v.d*RU.z,v.d*RU.ox,v.d*RU.oy);
+  if(RU.img){x.save();x.transform(T.O[0],T.O[2],T.O[1],T.O[3],T.tx,T.ty);x.drawImage(RU.img,0,0,RU.full[0],RU.full[1]);x.restore()}
+  const lw=1/RU.z;
+  if(RU.img&&$('#ruSlotsOn').checked)for(const s of ((RG.info&&RG.info.slots)||[])){const o=s.theoretical&&s.theoretical.outline_px;if(!o||!o.length)continue;
+    const q=o.map(p=>ruV(p,T));x.strokeStyle='rgba(255,210,60,.9)';x.lineWidth=1.5*lw;x.setLineDash([6*lw,4*lw]);x.beginPath();q.forEach((p,i)=>i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]));x.closePath();x.stroke();x.setLineDash([]);
+    const m=[q.reduce((a,p)=>a+p[0],0)/q.length,q.reduce((a,p)=>a+p[1],0)/q.length];x.font=`bold ${26*lw}px sans-serif`;x.textAlign='center';x.textBaseline='middle';
+    x.lineWidth=4*lw;x.strokeStyle='rgba(0,0,0,.7)';x.strokeText(String(s.slot),m[0],m[1]);x.fillStyle='#ffd23c';x.fillText(String(s.slot),m[0],m[1]);x.textAlign='start';x.textBaseline='alphabetic';
+    const r=s.theoretical.origin_px;if(r){const rv=ruV(r,T);x.fillStyle='#ff4d4d';x.beginPath();x.arc(rv[0],rv[1],5*lw,0,7);x.fill()}}
+  const cross=(p0,col,lab)=>{const p=ruV(p0,T);x.strokeStyle=col;x.lineWidth=2*lw;x.beginPath();x.moveTo(p[0]-12*lw,p[1]);x.lineTo(p[0]+12*lw,p[1]);x.moveTo(p[0],p[1]-12*lw);x.lineTo(p[0],p[1]+12*lw);x.stroke();
     x.beginPath();x.arc(p[0],p[1],7*lw,0,7);x.stroke();if(lab){x.font=`bold ${14*lw}px sans-serif`;x.fillStyle=col;x.fillText(lab,p[0]+10*lw,p[1]-10*lw)}};
   for(const p of (RU.setup&&RU.setup.camera.list)||[])if(p.view_px)cross(p.view_px,'#5ad65a','#'+(p.i+1));
   if(RU.mark)cross(RU.mark,'#ff8a1e','new');
-  if(RU.tip){x.strokeStyle='#3cc8e6';x.lineWidth=2*lw;x.beginPath();x.arc(RU.tip[0],RU.tip[1],14*lw,0,7);x.stroke();
-    x.beginPath();x.moveTo(RU.tip[0]-22*lw,RU.tip[1]);x.lineTo(RU.tip[0]+22*lw,RU.tip[1]);x.moveTo(RU.tip[0],RU.tip[1]-22*lw);x.lineTo(RU.tip[0],RU.tip[1]+22*lw);x.stroke();
-    x.font=`bold ${14*lw}px sans-serif`;x.fillStyle='#3cc8e6';x.fillText('tip (where the software thinks it is)',RU.tip[0]+16*lw,RU.tip[1]+28*lw)}}
+  CALD.p.forEach((p,i)=>{if(p)cross(p,'#ff8a1e',['start','+X','+Y'][i])});
+  if(RU.tip){const t=ruV(RU.tip,T);x.strokeStyle='#3cc8e6';x.lineWidth=2*lw;x.beginPath();x.arc(t[0],t[1],14*lw,0,7);x.stroke();
+    x.beginPath();x.moveTo(t[0]-22*lw,t[1]);x.lineTo(t[0]+22*lw,t[1]);x.moveTo(t[0],t[1]-22*lw);x.lineTo(t[0],t[1]+22*lw);x.stroke();
+    x.font=`bold ${14*lw}px sans-serif`;x.fillStyle='#3cc8e6';x.fillText('tip (where the software thinks it is)',t[0]+16*lw,t[1]+28*lw)}
+  // printer axes, in screen px, bottom-left
+  x.setTransform(v.d,0,0,v.d,0,0);const d=ruDirs();
+  if(d&&RU.img){const ox=44,oy=v.h-44,L=34,arrow=(vec,lab,col)=>{const w=[T.O[0]*vec[0]+T.O[1]*vec[1],T.O[2]*vec[0]+T.O[3]*vec[1]],n=Math.hypot(w[0],w[1])||1,ex=ox+w[0]/n*L,ey=oy+w[1]/n*L;
+      x.strokeStyle=col;x.fillStyle=col;x.lineWidth=3;x.beginPath();x.moveTo(ox,oy);x.lineTo(ex,ey);x.stroke();const a=Math.atan2(ey-oy,ex-ox);
+      x.beginPath();x.moveTo(ex,ey);x.lineTo(ex-9*Math.cos(a-0.45),ey-9*Math.sin(a-0.45));x.lineTo(ex-9*Math.cos(a+0.45),ey-9*Math.sin(a+0.45));x.closePath();x.fill();
+      x.font='bold 14px sans-serif';x.fillText(lab,ex+w[0]/n*14-8,ey+w[1]/n*14+5)};
+    x.fillStyle='rgba(0,0,0,.55)';x.fillRect(ox-36,oy-62,96,98);arrow(d.x,'+X','#ff6b6b');arrow(d.y,'+Y','#5ad65a');
+    x.font='11px sans-serif';x.fillStyle='#ccc';x.fillText(RU.setup.camera.dirs?'taught':'from camera pts',ox-32,oy+30)}}
 async function ruTip(){if($('#ruCamView').offsetParent&&RU.img){try{const j=await api('/api/run/tip');const t=j.px;
   if(JSON.stringify(t)!==JSON.stringify(RU.tip)){RU.tip=t;ruCamDraw()}}catch(e){}}setTimeout(ruTip,1000)}
 ruTip();
@@ -2601,13 +2654,38 @@ $('#ruGoto').onclick=async()=>{if(!RU.mark)return;
   run('Moved above the point',async()=>{try{await post('/api/run/goto',{x:RU.mark[0],y:RU.mark[1]})}
     catch(e){if(/Z is not known/.test(e.message||'')&&confirm((e.message||'')+'\n\nMove X and Y only?'))await post('/api/run/goto',{x:RU.mark[0],y:RU.mark[1],z_unknown_ok:true});else throw e}})};
 $('#ruCamFit').onclick=ruCamFit;
+$('#ruMachView').onchange=ruCamFit;$('#ruSlotsOn').onchange=ruCamDraw;
+// ---- teach the directions: photo, +X 20 mm, photo, +Y 20 mm, photo; click the same spot on the head each time
+function calDirPaint(){const d=RU.setup&&RU.setup.camera&&RU.setup.camera.dirs,p=CALD.p,ppm=v=>fmt(Math.hypot(v[0],v[1]),1);
+  $('#calDirSum').textContent=d?`· taught ${d.time||''}: ${ppm(d.x)} px/mm along X, ${ppm(d.y)} along Y`:'· not taught yet'+(RU.setup&&RU.setup.camera.dirs_fit?' (using the camera points for now)':'');
+  $('#calDir1').disabled=!p[0]||CALD.want!=null;$('#calDir2').disabled=!p[1]||CALD.want!=null;$('#calDirSave').disabled=!(p[0]&&p[1]&&p[2]);
+  $('#calDirBack').disabled=!(CALD.moved[0]||CALD.moved[1]);
+  $('#calDirMsg').textContent=CALD.want!=null?`Now click the same spot on the head in this photo (${['start','after +X','after +Y'][CALD.want]}).`
+    :p[2]?'All three clicked. Press Save directions.':p[1]?'Next: 3 · Move +Y.':p[0]?'Next: 2 · Move +X.':''}
+async function calPhoto(){await post('/api/align/scan',{});RU.photoKey=null;RG.crop={};await ruLoad()}
+const calDirStep=(i,dx,dy)=>run(i?`Moved ${dx?'+X':'+Y'} 20 mm`:'Photo taken',async()=>{
+  if(i===0){CALD.p=[null,null,null];CALD.moved=[0,0]}else{CALD.p=CALD.p.map((q,j)=>j<i?q:null)}
+  if(dx||dy){try{await post('/api/cal/dirs/step',{dx,dy})}catch(e){if(/Z is not known/.test(e.message||'')&&confirm((e.message||'')+'\n\nMove X and Y only?'))await post('/api/cal/dirs/step',{dx,dy,z_unknown_ok:true});else throw e}
+    CALD.moved=[CALD.moved[0]+dx,CALD.moved[1]+dy]}
+  $('#calDirMsg').textContent='Taking the photo…';await calPhoto();CALD.want=i;calDirPaint();ruCamDraw()});
+$('#calDir0').onclick=()=>calDirStep(0,0,0);
+$('#calDir1').onclick=()=>calDirStep(1,20,0);
+$('#calDir2').onclick=()=>calDirStep(2,0,20);
+$('#calDirSave').onclick=()=>run('Directions saved',async()=>{RU.setup=await post('/api/cal/dirs',{p0:CALD.p[0],px:CALD.p[1],py:CALD.p[2],mm:20});CALD.p=[null,null,null];ruPaintSetup();calDirPaint();ruCamFit()});
+$('#calDirBack').onclick=()=>run('Moved back',async()=>{await post('/api/cal/dirs/step',{dx:-CALD.moved[0],dy:-CALD.moved[1],z_unknown_ok:true});CALD.moved=[0,0];calDirPaint()});
+$('#calDirClear').onclick=()=>{if(confirm('Forget the taught directions?'))run('Directions forgotten',async()=>{RU.setup=await post('/api/cal/dirs',{clear:true});ruPaintSetup();calDirPaint();ruCamFit()})};
+$('#calCheck').onclick=()=>{if(!RU.mark)return;run('Checked',async()=>{const j=await post('/api/cal/check',{x:RU.mark[0],y:RU.mark[1]});
+  const ok=j.err_mm<=0.3,col=ok?'#5ad65a':j.err_mm<=1?'#e0a030':'#ff6b6b';
+  $('#calCheckMsg').innerHTML=`<span style="color:${col}">off by ${fmt(j.err_mm,2)} mm</span> · camera says X ${fmt(j.camera[0],2)} Y ${fmt(j.camera[1],2)}, tip is at X ${fmt(j.tip[0],2)} Y ${fmt(j.tip[1],2)} (camera is ${j.dx>=0?'+':''}${fmt(j.dx,2)} in X, ${j.dy>=0?'+':''}${fmt(j.dy,2)} in Y)`})};
 $('#ruCamView').addEventListener('wheel',e=>{e.preventDefault();const r=$('#ruCamView').getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,f=Math.exp(-e.deltaY*0.0015);
   const nz=Math.min(20,Math.max(0.02,RU.z*f));RU.ox=mx-(mx-RU.ox)*nz/RU.z;RU.oy=my-(my-RU.oy)*nz/RU.z;RU.z=nz;ruCamDraw()},{passive:false});
 $('#ruCamView').addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;RU.pan={x:e.clientX,y:e.clientY,ox:RU.ox,oy:RU.oy,moved:false};$('#ruCamView').setPointerCapture(e.pointerId)});
 $('#ruCamView').addEventListener('pointermove',e=>{if(!RU.pan)return;const dx=e.clientX-RU.pan.x,dy=e.clientY-RU.pan.y;if(Math.hypot(dx,dy)>4)RU.pan.moved=true;
   if(RU.pan.moved){RU.ox=RU.pan.ox+dx;RU.oy=RU.pan.oy+dy;ruCamDraw()}});
 $('#ruCamView').addEventListener('pointerup',e=>{const p=RU.pan;RU.pan=null;if(!p||p.moved||!RU.img)return;const r=$('#ruCamView').getBoundingClientRect();
-  RU.mark=[(e.clientX-r.left-RU.ox)/RU.z,(e.clientY-r.top-RU.oy)/RU.z];$('#ruMark').textContent=`Point at ${fmt(RU.mark[0],0)}, ${fmt(RU.mark[1],0)} px`;$('#ruPair').disabled=false;$('#ruGoto').disabled=!(RU.setup&&RU.setup.camera.ok);$('#ruPairSlotGo').disabled=!$('#ruPairSlot').value;ruCamDraw()});
+  RU.mark=ruP([(e.clientX-r.left-RU.ox)/RU.z,(e.clientY-r.top-RU.oy)/RU.z]);
+  if(CALD.want!=null){const i=CALD.want;CALD.p[i]=RU.mark;CALD.want=null;RU.mark=null;calDirPaint();ruCamDraw();return}
+  $('#calCheck').disabled=false;$('#ruMark').textContent=`Point at ${fmt(RU.mark[0],0)}, ${fmt(RU.mark[1],0)} px`;$('#ruPair').disabled=false;$('#ruGoto').disabled=!(RU.setup&&RU.setup.camera.ok);$('#ruPairSlotGo').disabled=!$('#ruPairSlot').value;ruCamDraw()});
 $('#ruPair').onclick=()=>run('Camera point paired',async()=>{const lv=(document.querySelector('input[name=ruLevel]:checked')||{}).value||'mount';
   RU.setup=await post('/api/run/camera/pair',{x:RU.mark[0],y:RU.mark[1],level:lv});RU.mark=null;$('#ruPair').disabled=$('#ruPairSlotGo').disabled=true;$('#ruMark').textContent='Paired. Click the next mark.';RG.crop={};RG.view=null;ruPaintSetup();rgLoad(true)});
 $('#ruPairSlotGo').onclick=()=>{const k=+$('#ruPairSlot').value;run(`Paired with slot ${k}'s corner`,async()=>{RU.setup=await post('/api/run/camera/pair',{x:RU.mark[0],y:RU.mark[1],slot:k});RU.mark=null;$('#ruPair').disabled=$('#ruPairSlotGo').disabled=true;$('#ruMark').textContent='Paired. Click the next corner.';RG.crop={};RG.view=null;ruPaintSetup();rgLoad(true)})};

@@ -5945,7 +5945,13 @@ def _run_setup() -> dict:
         rx, dy = o[1] - o[0], o[2] - o[0]
         name = lambda v: ("+X" if v[0] > 0 else "-X") if abs(v[0]) >= abs(v[1]) else ("+Y" if v[1] > 0 else "-Y")
         cam["photo_right"], cam["photo_down"] = name(rx), name(dy)
+        try:
+            inv = np.linalg.inv(np.array([rx, dy]).T / 100.0)          # photo px per printer mm
+            cam["dirs_fit"] = {"x": inv[:, 0].round(4).tolist(), "y": inv[:, 1].round(4).tolist()}
+        except np.linalg.LinAlgError:
+            pass
     cam["warnings"] = rep.get("warnings") or ([warn] if warn and n else [])
+    cam["dirs"] = _camera_dirs()
     sc = hub.align_scan
     for i, (p, m) in enumerate(zip(pts.get("points_px") or [], pts.get("points_mm") or [])):
         v = None
@@ -6139,6 +6145,78 @@ def _tip_xy() -> tuple[float, float]:
     if not all(a in p.homed for a in "xy"):
         raise HTTPException(400, "Home X and Y first.")
     return round(float(p.x), 3), round(float(p.y), 3)
+
+
+def _camera_dirs() -> dict | None:
+    """Which way printer +X and +Y point in the camera photo, taught by moving
+    the head and clicking it: {x: [px, py], y: [px, py]} photo px per mm."""
+    d = (hub.cal.raw.get("camera_view") or {})
+    try:
+        return {"x": [float(d["x"][0]), float(d["x"][1])], "y": [float(d["y"][0]), float(d["y"][1])],
+                "mm": float(d.get("mm", 0)), "time": d.get("time")}
+    except (KeyError, TypeError, ValueError, IndexError):
+        return None
+
+
+@app.post("/api/cal/dirs/step")
+def cal_dirs_step(payload: dict) -> dict:
+    """Move the head by {dx, dy} mm (X and Y only) for teaching directions.
+    Lifts to the travel height first if lower; never lowers."""
+    hub.require_idle()
+    dx, dy = float(payload.get("dx", 0)), float(payload.get("dy", 0))
+    if abs(dx) > 60 or abs(dy) > 60:
+        raise HTTPException(400, "Steps are limited to 60 mm.")
+    x, y = _tip_xy()
+    return _go_above(x + dx, y + dy, payload)
+
+
+@app.post("/api/cal/dirs")
+def cal_dirs(payload: dict) -> dict:
+    """Save the directions from three clicks on the same feature of the head:
+    {p0, px, py (photo px after +X, then after +Y), mm} or {clear: true}."""
+    raw = dict(hub.cal.raw.get("camera_view") or {})
+    if payload.get("clear"):
+        _patch_calibration({"camera_view": None})
+        return _run_setup()
+    import math
+
+    import numpy as np
+
+    try:
+        p0, p1, p2 = (np.asarray(payload[k], float)[:2] for k in ("p0", "px", "py"))
+        mm = float(payload.get("mm", 20.0))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(400, "p0, px and py in photo px") from exc
+    vx, vy = (p1 - p0) / mm, (p2 - p1) / mm
+    if min(np.hypot(*vx), np.hypot(*vy)) < 0.2:
+        raise HTTPException(400, "The clicks are too close together: click the same spot on the head in each photo.")
+    ang = abs(math.degrees(math.atan2(vx[0] * vy[1] - vx[1] * vy[0], vx @ vy)))
+    if not 45 <= ang <= 135:
+        raise HTTPException(400, f"+X and +Y came out {ang:.0f} deg apart instead of about 90: "
+                                 "click the same spot on the head in all three photos and try again.")
+    raw.update({"x": vx.round(4).tolist(), "y": vy.round(4).tolist(), "mm": mm, "time": time.strftime("%Y-%m-%d %H:%M")})
+    _patch_calibration({"camera_view": raw})
+    return _run_setup()
+
+
+@app.post("/api/cal/check")
+def cal_check(payload: dict) -> dict:
+    """Where the camera puts a clicked point {x, y} (photo px) against where the
+    tip is now: the tip should be parked exactly on that mark."""
+    sc = _scan_or_400()
+    try:
+        px = [float(payload["x"]), float(payload["y"])]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(400, "x and y in photo px") from exc
+    mm = _view_to_mm([px], sc)
+    if mm is None:
+        raise HTTPException(409, "Pair at least 2 camera points first.")
+    import math
+
+    tx, ty = _tip_xy()
+    cx, cy = float(mm[0][0]), float(mm[0][1])
+    return {"camera": [round(cx, 3), round(cy, 3)], "tip": [tx, ty], "dx": round(cx - tx, 3),
+            "dy": round(cy - ty, 3), "err_mm": round(math.hypot(cx - tx, cy - ty), 3)}
 
 
 def _cal_info() -> dict:
