@@ -6738,6 +6738,28 @@ def _run_find_summary() -> list[dict]:
                                         f"(X {m.get('dx', 0):+.1f}, Y {m.get('dy', 0):+.1f})")
         elif r.get("note"):
             item["note"] = r["note"]
+        # the copper's own centre against where the glass should be: catches a shifted
+        # substrate even when no red mark is seen (then the glass is put at the saved point)
+        try:
+            import numpy as np
+
+            a = _fresh((_master().get("slot_auto") or {}).get(str(k)), hub.align_scan) or {}
+            if m and a.get("corners4") and c["corner"] is not None:
+                c4 = _view_to_mm(a["corners4"], hub.align_scan)
+                w, h = _reg_area(k)
+                th = regmod.theoretical_outline(np.asarray(c["corner"], float), w, h, hub.machine.axes, _reg_ref())
+                size = c4.max(0) - c4.min(0)
+                if size[0] >= 0.75 * w and size[1] >= 0.6 * h:
+                    off = c4.mean(0) - th.mean(0)
+                    item["copper_offset_mm"] = [round(float(off[0]), 2), round(float(off[1]), 2)]
+                    d = float(np.hypot(*off))
+                    if d > RUN_WARN_SHIFT_MM:
+                        item["warnings"].append(f"copper sits {d:.1f} mm off centre (X {off[0]:+.1f}, Y {off[1]:+.1f})")
+                    item["shift_mm"] = round(max(float(item.get("shift_mm") or 0), d), 2)
+                else:
+                    item["warnings"].append(f"copper only partly seen ({size[0]:.0f} x {size[1]:.0f} mm): check this one")
+        except Exception:  # noqa: BLE001
+            pass
         out.append(item)
     return out
 
