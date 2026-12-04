@@ -2820,8 +2820,11 @@ $('#calShot').onclick=()=>{const wasLive=CALLIVE;calLiveStop();
 var GS={sel:1,corners:null,marks:{},imgs:{},aCorners:null,aMark:{},aImgs:{},teach:null,selSet:false};
 function gsLayout(pts){ // slot numbers as seen from the front: rows by Y (back on top), X left to right
   const p=pts.filter(q=>q.xy);if(!p.length)return [7,8,9,4,5,6,1,2,3];
-  const ys=[...new Set(p.map(q=>Math.round(q.xy[1]/10)))].sort((a,b)=>b-a);
-  return ys.flatMap(y=>p.filter(q=>Math.round(q.xy[1]/10)===y).sort((a,b)=>a.xy[0]-b.xy[0]).map(q=>q.slot))}
+  // rows of three, back (highest Y) on top, each row left to right by X; by slot number when a point is way off
+  if(p.length!==9)return [...p].sort((a,b)=>b.xy[1]-a.xy[1]||a.xy[0]-b.xy[0]).map(q=>q.slot);
+  const byY=[...p].sort((a,b)=>b.xy[1]-a.xy[1]),rows=[byY.slice(0,3),byY.slice(3,6),byY.slice(6,9)].map(r=>r.sort((a,b)=>a.xy[0]-b.xy[0]).map(q=>q.slot));
+  const ok=rows.every((r,i)=>[...r].sort((a,b)=>a-b).join()===[[7,8,9],[4,5,6],[1,2,3]][i].join());
+  return ok?rows.flat():[9,8,7,6,5,4,3,2,1]}
 function gsOrder(L){return L.length===9?[L[6],L[2],L[0],L[8],L[4],L[7],L[1],L[3],L[5]]:[...L].sort((a,b)=>a-b)}
 function gsPts(){return (RU.setup&&RU.setup.slots&&RU.setup.slots.points)||[]}
 function gsPaintA(){const pts=gsPts(),L=gsLayout(pts),T=(GS.teach&&GS.teach.pairs)||{};
