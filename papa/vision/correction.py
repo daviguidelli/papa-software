@@ -239,7 +239,7 @@ class AxesError(ValueError):
 class PrinterAxes:
     """Plate frame <-> printer X, Y in mm, as a similarity (optionally mirrored)."""
 
-    def __init__(self, plate_px, printer_mm) -> None:
+    def __init__(self, plate_px, printer_mm, mirrored: bool | None = None) -> None:
         ref = np.asarray(plate_px, dtype=np.float64).reshape(-1, 2)
         mm = np.asarray(printer_mm, dtype=np.float64).reshape(-1, 2)
         if len(ref) != len(mm):
@@ -251,7 +251,9 @@ class PrinterAxes:
         # As complex numbers a similarity is mm = a*z + b, or a*conj(z) + b mirrored.
         z, w = ref @ [1, 1j], mm @ [1, 1j]
         best = None
-        for mirrored in (False, True):
+        # mirrored given (from the taught directions): only that handedness. Points
+        # nearly on one line fit a wrong turned-and-mirrored answer almost as well.
+        for mirrored in ((False, True) if mirrored is None else (bool(mirrored),)):
             zz = np.conj(z) if mirrored else z
             zc, wc = zz - zz.mean(), w - w.mean()
             denom = np.sum(np.abs(zc) ** 2)

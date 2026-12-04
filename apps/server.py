@@ -1596,7 +1596,7 @@ def _glass_fit(pts: dict) -> dict:
         for _ in range(4):
             adj = c + (mm - c) * (H / (H - h))[:, None]
             try:
-                c = corrmod.PrinterAxes(plate, adj).plate_to_mm(centre)[0]
+                c = corrmod.PrinterAxes(plate, adj, _axes_mirror()).plate_to_mm(centre)[0]
             except corrmod.AxesError:
                 break
         out["mm"], out["camera_height_mm"] = adj, round(H, 1)
@@ -1616,7 +1616,7 @@ def _glass_fit(pts: dict) -> dict:
         for _ in range(4):
             adj = c + (mm - c) * (H / (H - h))[:, None]
             try:
-                ax = corrmod.PrinterAxes(plate, adj)
+                ax = corrmod.PrinterAxes(plate, adj, _axes_mirror())
             except corrmod.AxesError:
                 return 1e9, adj
             c = ax.plate_to_mm(centre)[0]
@@ -1647,8 +1647,28 @@ def _camera_heights() -> dict:
     return {"mount_mm": h.get("mount_mm"), "camera_mm": h.get("camera_mm")}
 
 
+def _axes_mirror(size: tuple | list | None = None) -> bool | None:
+    """Whether the photo is a mirror image of the printer (X, Y), from the taught
+    directions; None when they were never taught (the fit then picks)."""
+    import numpy as np
+
+    d = _camera_dirs()
+    if not d:
+        return None
+    try:
+        c = corrmod.get_correction(tuple(size or _camera_points()["photo_size"]))
+        W, H = c.output_size
+        p0 = np.array([W / 2, H / 2])
+        q = c.corrected_to_plate(np.array([p0, p0 + np.array(d["x"]) * 20, p0 + np.array(d["y"]) * 20]))
+        vx, vy = q[1] - q[0], q[2] - q[0]
+    except Exception:  # noqa: BLE001  (no lens model for this size: use the photo px as they are)
+        vx, vy = np.array(d["x"]), np.array(d["y"])
+    det = float(vx[0] * vy[1] - vx[1] * vy[0])
+    return None if abs(det) < 1e-9 else det < 0
+
+
 def _camera_axes() -> tuple[corrmod.PrinterAxes | None, str]:
-    key = repr((hub.cal.detection.get("camera_to_machine"), _glass_z(), _camera_heights()))
+    key = repr((hub.cal.detection.get("camera_to_machine"), _glass_z(), _camera_heights(), _camera_dirs()))
     if key in _AXES_CACHE:
         return _AXES_CACHE[key]["axes"]
     pts = _camera_points()
@@ -1659,7 +1679,7 @@ def _camera_axes() -> tuple[corrmod.PrinterAxes | None, str]:
             raise corrmod.AxesError(f"camera points were taken on a {size[0]} x {size[1]} frame, "
                                     "which has no lens calibration")
         plate = corrmod.get_correction(size).to_plate(pts["points_px"]) if pts["points_px"] else []
-        out = (corrmod.PrinterAxes(plate, g["mm"]), "")
+        out = (corrmod.PrinterAxes(plate, g["mm"], _axes_mirror(size)), "")
     except corrmod.AxesError as exc:
         out = (None, str(exc))
     _AXES_CACHE.clear()
