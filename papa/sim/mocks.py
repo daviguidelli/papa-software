@@ -92,6 +92,9 @@ class MockMoonraker:
         self.homed = ""
         self.log.append("!! firmware_restart")
 
+    def live_z(self) -> float:
+        return float(self.z)
+
     def home(self, axes: str = "") -> None:
         self.script(f"G28 {axes}".strip())
 

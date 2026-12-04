@@ -69,6 +69,20 @@ class Moonraker:
         p = th["position"]
         return Position(float(p[0]), float(p[1]), float(p[2]), str(th.get("homed_axes", "")))
 
+    def live_z(self) -> float:
+        """Z as the printer is actually moving it right now (lowest of the live
+        and the commanded position), for watching Z during the printer's own homing."""
+        r = self._c.get("/printer/objects/query", params={"toolhead": "position", "motion_report": "live_position"},
+                        timeout=2.0)
+        if r.status_code != 200:
+            raise MoonrakerError(f"query failed ({r.status_code}): {r.text[:300]}")
+        st = r.json()["result"]["status"]
+        zs = [float(st["toolhead"]["position"][2])]
+        lp = (st.get("motion_report") or {}).get("live_position")
+        if lp:
+            zs.append(float(lp[2]))
+        return min(zs)
+
     def info(self) -> dict:
         r = self._c.get("/printer/info")
         if r.status_code != 200:

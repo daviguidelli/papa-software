@@ -737,8 +737,61 @@ def home(payload: dict | None = None) -> dict:
                 409,
                 f"Z is not known, so it can't rise to {HOME_LIFT_Z:.0f} mm first. Raise the toolhead by hand "
                 "(or set Z in the Z reference panel), then confirm to home X and Y.")
-    hub.printer.home(" ".join(axes))
+    if axes and "Z" not in axes and ("X" in axes or "Y" in axes):     # X/Y only: Z must not go down
+        _home_watched(" ".join(axes))
+    else:
+        hub.printer.home(" ".join(axes))
     return position()
+
+
+HOME_Z_DROP_MM = 2.0     # E-stop if Z goes down more than this while X and Y home
+
+
+def _home_watched(axes: str) -> None:
+    """Home with Z watched the whole time: the printer's own homing routine runs
+    inside the printer, so if it lowers Z more than HOME_Z_DROP_MM below where
+    Z was when homing started, the printer is emergency-stopped at once."""
+    live = getattr(hub.printer, "live_z", None)
+    if live is None:
+        hub.printer.home(axes)
+        return
+    z0 = float(live())
+    err: list = []
+
+    def go() -> None:
+        try:
+            hub.printer.home(axes)
+        except Exception as exc:  # noqa: BLE001
+            err.append(exc)
+
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    t0, low = time.time(), z0
+    while t.is_alive():
+        try:
+            z = float(live())
+        except Exception:  # noqa: BLE001  (a missed reading is not a reason to stop)
+            z = low
+        low = min(low, z)
+        if z < z0 - HOME_Z_DROP_MM or time.time() - t0 > 180:
+            try:
+                hub.printer.emergency_stop()
+            finally:
+                why = (f"Z went down from {z0:.1f} to {z:.1f} mm while X and Y were homing"
+                       if z < z0 - HOME_Z_DROP_MM else "homing took over 3 minutes")
+                raise HTTPException(409, f"EMERGENCY STOP: {why}. The printer needs a firmware restart; "
+                                         "the printer's own homing routine moves Z, check its settings.")
+        time.sleep(0.05)
+    try:
+        z = float(live())
+    except Exception:  # noqa: BLE001
+        z = z0
+    if z < z0 - HOME_Z_DROP_MM:
+        hub.printer.emergency_stop()
+        raise HTTPException(409, f"EMERGENCY STOP: Z ended at {z:.1f} mm after homing, down from {z0:.1f}. "
+                                 "The printer needs a firmware restart; its own homing routine moves Z, check its settings.")
+    if err:
+        raise err[0]
 
 
 @app.post("/api/machine/jog")

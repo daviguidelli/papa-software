@@ -592,3 +592,25 @@ def test_home_xy_lifts_z_to_150_first(api):
     zi = next(i for i, ln in enumerate(new) if "Z150" in ln)
     hi = next(i for i, ln in enumerate(new) if ln.upper().startswith("G28"))
     assert zi < hi                                              # up first, then home
+
+
+def test_home_xy_emergency_stops_if_the_printer_lowers_z(api, monkeypatch):
+    """If the printer's own homing lowers Z, Home XY E-stops it."""
+    from apps import server as srv
+    pr = srv.hub.printer
+    inner = getattr(pr, "_inner", pr)
+    inner.script("SET_KINEMATIC_POSITION Z=160")
+    orig = inner.home
+
+    def bad_home(axes=""):
+        orig(axes)
+        inner.z = 20.0                      # the printer's routine drops Z
+
+    monkeypatch.setattr(inner, "home", bad_home)
+    stopped = []
+    monkeypatch.setattr(inner, "emergency_stop", lambda: stopped.append(1))
+    r = api.post("/api/machine/home", json={"axes": "X Y"})
+    assert r.status_code == 409 and "EMERGENCY STOP" in r.text and stopped
+    monkeypatch.setattr(inner, "home", orig)
+    inner.z = 160.0
+    assert api.post("/api/machine/home", json={"axes": "X Y"}).status_code == 200
