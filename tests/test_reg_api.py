@@ -475,3 +475,20 @@ def test_a_swab_keeps_its_own_grip_height(reg):
     assert automod.swab_z(reg.server._auto_settings(), 2) == 104
     j = reg.post("/api/cal/swab", json={"n": 1, "x": 21, "y": 120, "z": 104}).json()
     assert reg.server._auto_settings()["pickup"]["z"] == 104
+
+
+def test_guided_camera_from_slot_corner_closeups(reg):
+    """Close-ups of every slot corner, then pairing the marked corners with the
+    saved slot points replaces the camera points."""
+    r = reg.get("/api/cal/corners")
+    assert r.status_code == 200, r.text
+    cs = r.json()["slots"]
+    assert len(cs) >= 4 and all(c["image"].startswith("data:image") for c in cs)
+    c = cs[0]
+    assert c["bounds"][0] < c["point"][0] < c["bounds"][2] and c["bounds"][1] < c["point"][1] < c["bounds"][3]
+    marks = [{"slot": q["slot"], "mm": q["point"]} for q in cs[:4]]
+    j = reg.post("/api/cal/pair-slots", json={"marks": marks})
+    assert j.status_code == 200, j.text
+    cam = j.json()["camera"]
+    assert cam["points"] == 4 and cam["worst_mm"] is not None and cam["worst_mm"] < 0.5
+    assert reg.post("/api/cal/pair-slots", json={"marks": marks[:1]}).status_code == 400

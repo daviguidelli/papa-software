@@ -5941,6 +5941,80 @@ def reg_crop(slot: int, margin: float = 6.0, width: int = 900) -> dict:
     return {"image": _jpeg(cv2.cvtColor(img, cv2.COLOR_RGB2BGR), 88), "bounds": [x0, y0, x1, y1], "approx": approx}
 
 
+# ---------- Calibrate: guided camera set-up from the slot corners ----------
+
+CAL_CROP = (-8.0, -8.0, 17.0, 17.0)     # around a slot point (mm): the glass runs +X +Y from it
+
+
+@app.get("/api/cal/corners")
+def cal_corners(ppm: float = 14.0) -> dict:
+    """A close-up of every slot's corner on the last photo, square to the printer
+    (X right, Y up), with the red mark found near the saved slot point. Clicks on
+    a close-up are in its own mm frame (bounds) and are paired by /api/cal/pair-slots."""
+    import cv2
+
+    from papa.ops import combfind as combmod
+
+    sc = _scan_or_400()
+    ppm = max(6.0, min(30.0, float(ppm)))
+    out = []
+    for c in _grid_plan()["cells"]:
+        if c["corner"] is None:
+            continue
+        sx, sy = float(c["corner"][0]), float(c["corner"][1])
+        b = (sx + CAL_CROP[0], sy + CAL_CROP[1], sx + CAL_CROP[2], sy + CAL_CROP[3])
+        img = _mm_image(sc, *b, ppm)
+        if img is None:
+            raise HTTPException(409, "No camera mapping yet: pair 2 points first (or run the set-up script).")
+        red = combmod.find_red_mark(img, ppm, b, (sx, sy), radius_mm=6.0)
+        out.append({"slot": c["slot"], "point": [round(sx, 3), round(sy, 3)], "bounds": [round(v, 3) for v in b],
+                    "ppm": ppm, "red": red, "image": _jpeg(cv2.cvtColor(img, cv2.COLOR_RGB2BGR), 85)})
+    return {"slots": out, "photo": {"time": sc.get("time")}}
+
+
+@app.post("/api/cal/pair-slots")
+def cal_pair_slots(payload: dict) -> dict:
+    """Replace the camera points with glass corners marked on the close-ups:
+    {marks: [{slot, mm: [x, y]}]}, mm in the close-up's frame. Each is paired
+    with that slot's saved point (at glass height)."""
+    import numpy as np
+
+    sc = _scan_or_400()
+    marks = payload.get("marks") or []
+    if len(marks) < 2:
+        raise HTTPException(400, "Mark at least 2 corners (best: slots 1, 3, 7, 9 and 5).")
+    cells = {c["slot"]: c for c in _grid_plan()["cells"]}
+    view = _view_image(sc)
+    H, W = view.shape[:2]
+    size = next((list(sz) for sz in corrmod.PHOTO_MODES if corrmod.get_correction(sz).output_size == (W, H)), None)
+    if size is None:
+        raise HTTPException(400, "this photo's size has no lens calibration")
+    px, mm = [], []
+    for mk in marks:
+        k = int(mk["slot"])
+        c = cells.get(k)
+        if not c or c["corner"] is None:
+            raise HTTPException(400, f"Slot {k} has no saved point.")
+        q = _mm_to_view([[float(mk["mm"][0]), float(mk["mm"][1])]], sc)
+        if q is None:
+            raise HTTPException(409, "No camera mapping to place the close-ups.")
+        px.append(corrmod.get_correction(size).to_original(q)[0])
+        mm.append([round(float(c["corner"][0]), 3), round(float(c["corner"][1]), 3)])
+    m = _master()
+    if m.pop("cam_fit", None) is not None:
+        _save_master(m)
+    gz = _glass_z()
+    pts = {"points_px": [[round(float(p[0]), 2), round(float(p[1]), 2)] for p in px], "points_mm": mm,
+           "points_z": [gz] * len(mm), "points_level": ["glass"] * len(mm), "photo_size": size}
+    _patch_calibration({"detection": {"camera_to_machine": pts}})
+    if hub.align_scan:
+        _render_scan(hub.align_scan)
+        reg_detect({})
+    out = _run_setup()
+    out["paired"] = [int(mk["slot"]) for mk in marks]
+    return out
+
+
 # ---------- Run tab: everything in one place ----------
 
 def _run_setup() -> dict:

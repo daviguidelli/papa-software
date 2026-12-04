@@ -450,8 +450,30 @@
       <span class="label" style="margin:0">Calibrate · X and Y only</span>
       <p class="note" style="margin:6px 0 0">Every place the machine goes, taught in X and Y. Heights come from the Z heights measured on the load cell (Autonomous tab, Z reference): <span class="mono" id="calZ"></span>. <b>Go above</b> always lifts first and never lowers; <b>Tip here</b> saves where the tip is now.</p>
     </div>
+    <div class="card" style="padding:14px;display:grid;gap:12px" id="gsCard">
+      <span class="label" style="margin:0">Guided set-up · slots and camera</span>
+      <p class="note" style="margin:0">Everything here is laid out as you see the machine <b>from the front</b>: +X to the right, +Y away from you. The <b>red mark</b> is the glass corner nearest you on the left (lowest X, lowest Y).</p>
+      <div class="row" style="gap:6px"><button id="gsTabA" class="primary">A · Slot points</button><button id="gsTabB">B · Camera</button></div>
+      <div id="gsA">
+        <p class="note" style="margin:0 0 8px">Teach where each red mark is on the printer. Do this once, or whenever the mounts move. Pick a slot, press <b>Go above</b>, then jog the tip (jog pad on the left) down onto the red mark and press <b>Save</b>.</p>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+          <div id="gsAGrid" style="display:grid;grid-template-columns:repeat(3,88px);gap:6px"></div>
+          <div style="display:grid;gap:8px;min-width:260px">
+            <b id="gsASel" style="font-size:16px"></b>
+            <span class="mono muted" id="gsAPt" style="font-size:12.5px"></span>
+            <div class="row" style="gap:6px;flex-wrap:wrap"><button id="gsAGo">1 · Go above</button><button class="primary" id="gsASave">2 · Save tip here</button><button id="gsANext">Next slot →</button></div>
+            <span class="muted" style="font-size:12px">Go above lifts first and never lowers; lower the tip yourself with Z− in small steps.</span>
+          </div>
+        </div>
+      </div>
+      <div id="gsB" hidden>
+        <p class="note" style="margin:0 0 8px">Teach the camera from the slot points. Put substrates in as many mounts as you can (at least the four corners), press <b>Take photo &amp; find corners</b>, check each close-up, then press <b>Use these for the camera</b>. In each close-up, <span style="color:#5ad65a">green</span> = red mark found, <span style="color:#ff8a1e">orange</span> = your click, grey cross = where the slot point is now. If the mark is wrong or missing, click the glass corner yourself (the corner nearest you on the left). Click again to move it; right-click to clear.</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><button class="primary" id="gsShot">Take photo &amp; find corners</button><button id="gsLoad">Reload close-ups</button><button class="gold" id="gsPair" disabled>Use these for the camera</button><span class="mono" id="gsMsg" style="font-size:12.5px"></span></div>
+        <div id="gsBGrid" style="display:grid;grid-template-columns:repeat(3,minmax(0,230px));gap:8px;margin-top:10px"></div>
+      </div>
+    </div>
     <div class="card" style="padding:14px;display:grid;gap:16px">
-      <span class="label" style="margin:0">1 · Camera mapping</span>
+      <span class="label" style="margin:0">1 · Camera mapping (by hand)</span>
       <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
         <button class="primary" id="calShot">Take photo</button>
         <button id="calLiveBtn">Live view</button>
@@ -2596,7 +2618,7 @@ function ruPaintSetup(){const s=RU.setup;if(!s)return;const c=s.camera;
     <div class="row" style="justify-content:space-between"><b>Slot ${p.slot}</b><span class="muted" style="font-size:11px">${p.own?'saved':'filled in'}</span></div>
     <div class="row" style="gap:4px;margin-top:4px;align-items:center;font-size:12px"><span>X</span><input type="number" step="0.001" data-spx="${p.slot}" value="${p.xy?p.xy[0]:''}" style="width:78px"><span>Y</span><input type="number" step="0.001" data-spy="${p.slot}" value="${p.xy?p.xy[1]:''}" style="width:78px"></div>
     <div class="row" style="gap:4px;margin-top:4px"><button class="sm" data-spsave="${p.slot}">Save</button><button class="sm" data-sphere="${p.slot}">Tip here</button><button class="sm" data-spgo="${p.slot}" title="Lift, then move above this saved point (no lowering)">Go above</button></div></div>`).join('');
-  if(typeof calDirPaint==='function')calDirPaint();if(typeof calLiveFit==='function'&&CALLIVE)calLiveFit();ruCamDraw()}
+  if(typeof calDirPaint==='function')calDirPaint();if(typeof gsPaintA==='function')gsPaintA();if(typeof calLiveFit==='function'&&CALLIVE)calLiveFit();ruCamDraw()}
 // ---- camera photo for pairing marks (full-size px; the canvas only zooms)
 async function ruPhoto(){const a=RG.info;$('#ruPhotoInfo').textContent=a&&a.photo?`photo ${a.photo.time}`:'no photo yet';
   const key=a&&a.photo?a.photo.scan_id+'|'+a.photo.time:null;$('#ruCamEmpty').hidden=!!key;
@@ -2783,6 +2805,51 @@ $('#calShot').onclick=()=>{const wasLive=CALLIVE;calLiveStop();
     try{await post('/api/reg/detect',{})}catch(e){}
     RU.photoKey=null;RG.crop={};RU.mark=null;await ruLoad();$('#calShotInfo').textContent='Photo '+((RG.info&&RG.info.photo)||{}).time;
     if(wasLive)$('#calLiveBtn').click()})};
+
+// ---- guided set-up: A slot points, B camera from the slot corners
+var GS={sel:1,corners:null,marks:{},imgs:{}};
+function gsLayout(pts){ // slot numbers as seen from the front: rows by Y (back on top), X left to right
+  const p=pts.filter(q=>q.xy);if(!p.length)return [7,8,9,4,5,6,1,2,3];
+  const ys=[...new Set(p.map(q=>Math.round(q.xy[1]/10)))].sort((a,b)=>b-a);
+  return ys.flatMap(y=>p.filter(q=>Math.round(q.xy[1]/10)===y).sort((a,b)=>a.xy[0]-b.xy[0]).map(q=>q.slot))}
+function gsPaintA(){const pts=(RU.setup&&RU.setup.slots&&RU.setup.slots.points)||[];const L=gsLayout(pts);
+  $('#gsAGrid').innerHTML=L.map(k=>{const p=pts.find(q=>q.slot===k)||{},on=k===GS.sel;
+    return `<button data-gssel="${k}" style="height:70px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:${on?'2px solid var(--ink)':'1px solid var(--line)'}"><b style="font-size:18px">${k}</b><span class="mono muted" style="font-size:10px">${p.xy?fmt(p.xy[0],1)+', '+fmt(p.xy[1],1):'not set'}</span></button>`}).join('');
+  const p=pts.find(q=>q.slot===GS.sel)||{};$('#gsASel').textContent='Slot '+GS.sel;
+  $('#gsAPt').textContent=p.xy?`saved red mark: X ${fmt(p.xy[0],3)}  Y ${fmt(p.xy[1],3)}${p.own?'':' (filled in, not taught)'}`:'no point saved yet'}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-gssel]');if(!b)return;GS.sel=+b.dataset.gssel;gsPaintA()});
+$('#gsTabA').onclick=()=>{$('#gsA').hidden=false;$('#gsB').hidden=true;$('#gsTabA').classList.add('primary');$('#gsTabB').classList.remove('primary');gsPaintA()};
+$('#gsTabB').onclick=()=>{$('#gsA').hidden=true;$('#gsB').hidden=false;$('#gsTabB').classList.add('primary');$('#gsTabA').classList.remove('primary');if(!GS.corners)gsLoad()};
+$('#gsAGo').onclick=()=>{const k=GS.sel;run(`Above slot ${k}`,async()=>{try{await post('/api/run/goto-slot',{slot:k})}
+  catch(e){if(/Z is not known/.test(e.message||'')&&confirm((e.message||'')+'\n\nMove X and Y only?'))await post('/api/run/goto-slot',{slot:k,z_unknown_ok:true});else throw e}})};
+$('#gsASave').onclick=()=>{const k=GS.sel;if(!confirm(`Is the tip exactly on slot ${k}'s red mark? Save its X and Y as slot ${k}?`))return;
+  run(`Slot ${k} saved`,async()=>{await post('/api/routine3x3/slot-corner',{slot:k,here:true});RU.setup=await api('/api/run/setup');ruPaintSetup();gsPaintA();GS.corners=null})};
+$('#gsANext').onclick=()=>{const L=gsLayout((RU.setup&&RU.setup.slots&&RU.setup.slots.points)||[]);const sorted=[...L].sort((a,b)=>a-b);GS.sel=sorted[(sorted.indexOf(GS.sel)+1)%sorted.length];gsPaintA()};
+async function gsLoad(){$('#gsMsg').textContent='Loading close-ups…';
+  try{GS.corners=await api('/api/cal/corners')}catch(e){$('#gsMsg').textContent=e.message||String(e);return}
+  GS.marks={};GS.imgs={};for(const c of GS.corners.slots)if(c.red)GS.marks[c.slot]={mm:c.red,auto:true};gsPaintB();
+  $('#gsMsg').textContent=`Photo ${GS.corners.photo.time||''}: red mark found in ${GS.corners.slots.filter(c=>c.red).length} of ${GS.corners.slots.length}.`}
+function gsPaintB(){const cs=(GS.corners&&GS.corners.slots)||[];const L=gsLayout(cs.map(c=>({slot:c.slot,xy:c.point})));
+  $('#gsBGrid').innerHTML=L.map(k=>`<div style="border:1px solid var(--line);border-radius:6px;padding:4px"><div class="row" style="justify-content:space-between;font-size:12.5px"><b>Slot ${k}</b><span class="mono" id="gsT${k}"></span></div><canvas data-gsc="${k}" width="460" height="460" style="width:100%;aspect-ratio:1;display:block;cursor:crosshair;background:#111;margin-top:3px"></canvas></div>`).join('');
+  for(const c of cs){const im=new Image();im.onload=()=>{GS.imgs[c.slot]=im;gsDraw(c.slot)};im.src=c.image}
+  gsCount()}
+function gsDraw(k){const c=(GS.corners.slots||[]).find(q=>q.slot===k),cv=document.querySelector(`[data-gsc="${k}"]`),im=GS.imgs[k];if(!c||!cv||!im)return;
+  const x=cv.getContext('2d'),S=cv.width,[x0,y0,x1,y1]=c.bounds,f=S/(x1-x0),P=m=>[(m[0]-x0)*f,(y1-m[1])*f];
+  x.drawImage(im,0,0,S,S);const cr=(m,col,r,dash)=>{const p=P(m);x.strokeStyle=col;x.lineWidth=3;x.setLineDash(dash||[]);x.beginPath();x.moveTo(p[0]-r,p[1]);x.lineTo(p[0]+r,p[1]);x.moveTo(p[0],p[1]-r);x.lineTo(p[0],p[1]+r);x.stroke();x.setLineDash([])};
+  cr(c.point,'rgba(200,200,200,.9)',22,[6,5]);
+  const mk=GS.marks[k];if(mk){const p=P(mk.mm);x.strokeStyle=mk.auto?'#5ad65a':'#ff8a1e';x.lineWidth=3;x.beginPath();x.arc(p[0],p[1],11,0,7);x.stroke();cr(mk.mm,mk.auto?'#5ad65a':'#ff8a1e',18)}
+  const t=$('#gsT'+k);if(t)t.innerHTML=mk?`<span style="color:${mk.auto?'#5ad65a':'#ff8a1e'}">${mk.auto?'found':'your click'} · ${fmt(Math.hypot(mk.mm[0]-c.point[0],mk.mm[1]-c.point[1]),2)} mm off</span>`:'<span class="muted">not marked</span>'}
+function gsCount(){const n=Object.keys(GS.marks).length;$('#gsPair').disabled=n<2;$('#gsPair').textContent=`Use these ${n} corners for the camera`}
+$('#gsBGrid').addEventListener('click',e=>{const cv=e.target.closest('[data-gsc]');if(!cv)return;const k=+cv.dataset.gsc,c=GS.corners.slots.find(q=>q.slot===k),r=cv.getBoundingClientRect();
+  const [x0,y0,x1,y1]=c.bounds,u=(e.clientX-r.left)/r.width,v=(e.clientY-r.top)/r.height;GS.marks[k]={mm:[x0+u*(x1-x0),y1-v*(y1-y0)],auto:false};gsDraw(k);gsCount()});
+$('#gsBGrid').addEventListener('contextmenu',e=>{const cv=e.target.closest('[data-gsc]');if(!cv)return;e.preventDefault();delete GS.marks[+cv.dataset.gsc];gsDraw(+cv.dataset.gsc);gsCount()});
+$('#gsShot').onclick=()=>run('Photo taken',async()=>{$('#gsMsg').textContent='Taking the photo…';await post('/api/align/scan',{});RU.photoKey=null;RG.crop={};await ruLoad();await gsLoad()});
+$('#gsLoad').onclick=gsLoad;
+$('#gsPair').onclick=()=>{const marks=Object.entries(GS.marks).map(([k,v])=>({slot:+k,mm:v.mm}));
+  if(!confirm(`Replace the camera points with these ${marks.length} corners (slots ${marks.map(m=>m.slot).join(', ')})?`))return;
+  run('Camera taught from the slot corners',async()=>{RU.setup=await post('/api/cal/pair-slots',{marks});ruPaintSetup();RG.crop={};RG.view=null;rgLoad(true);
+    const c=RU.setup.camera,bad=(c.list||[]).filter(p=>p.err_mm!=null&&p.err_mm>0.5);
+    await gsLoad();$('#gsMsg').innerHTML=`Done: ${c.points} points, they agree to within <b style="color:${(c.worst_mm||0)<=0.5?'#5ad65a':'#e0a030'}">${fmt(c.worst_mm||0,2)} mm</b>.`+(bad.length?` Off the most: ${bad.map(p=>'#'+(p.i+1)+' '+fmt(p.err_mm,2)+' mm').join(', ')}: check that slot's point (step A) or its click.`:' Each close-up should now have its corner on the grey cross.')})};
 </script>
 </body>
 </html>
