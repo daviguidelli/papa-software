@@ -65,6 +65,9 @@ def floor_z(st: dict) -> float:
 
 
 def problems(st: dict, guard_ref: str | None) -> list[str]:
+    ab = st.get("abs") or {}
+    if all(ab.get(k) is not None for k in HEIGHTS):          # printer Z for everything: no reference needed
+        return []
     out = []
     if st.get("ref") is None:
         out.append("Home Z on the load cell first.")

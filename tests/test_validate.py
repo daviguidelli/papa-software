@@ -13,6 +13,13 @@ from papa.sim.mocks import MockMoonraker
 
 
 
+def _sim_printer_home_all():
+    """Test set-up only: the printer homed its own way (Mainsail Home All)."""
+    from apps import server as srv
+    pr = srv.hub.printer
+    getattr(pr, "_inner", pr).script("G28")
+
+
 def _sim_home_xy():
     """Test set-up only: X and Y homed in the simulator with Z left as it was
     (the real Home XY always lifts Z to 200 first; that is tested on its own)."""
@@ -84,7 +91,8 @@ def test_z_homing_is_locked_by_default(api, monkeypatch):
     assert api.post("/api/machine/home", json={"axes": "Z"}).status_code == 403
     assert api.post("/api/machine/home", json={}).status_code == 403
     assert api.post("/api/machine/home", json={"axes": "X Y"}).status_code == 409      # Z unknown: can't lift to 200 first
-    assert api.post("/api/machine/home", json={"axes": "X Y", "z_now": 100}).status_code == 200
+    _sim_printer_home_all()
+    assert api.post("/api/machine/home", json={"axes": "X Y"}).status_code == 200
     monkeypatch.setenv("PAPA_ALLOW_Z_HOME", "1")
     assert api.post("/api/machine/home", json={"axes": "Z"}).status_code == 200
 
@@ -119,7 +127,7 @@ def test_probe_refuses_until_ready_then_finds_contact(api, monkeypatch):
     api.post("/api/guard/floor", json={"z": 5})
     assert api.post("/api/loadcell/probe").status_code == 400          # not captured
     monkeypatch.setenv("PAPA_ALLOW_Z_HOME", "1")
-    api.post("/api/machine/home", json={"axes": "XYZ", "z_now": 100})
+    _sim_printer_home_all()
     api.post("/api/machine/jog", json={"dx": 30, "dy": 40, "speed_mm_s": 50})
     api.post("/api/loadcell/position", json={"capture_xy": True, "z_safe": 16})
     r = api.post("/api/loadcell/probe")
@@ -129,7 +137,7 @@ def test_probe_refuses_until_ready_then_finds_contact(api, monkeypatch):
 
 def test_probe_is_stopped_by_the_floor(api, monkeypatch):
     monkeypatch.setenv("PAPA_ALLOW_Z_HOME", "1")
-    api.post("/api/machine/home", json={"axes": "XYZ", "z_now": 100})
+    _sim_printer_home_all()
     api.post("/api/loadcell/position", json={"capture_xy": True, "z_safe": 16})
     api.post("/api/guard/floor", json={"z": 13})                        # above the surface
     r = api.post("/api/loadcell/probe")
@@ -588,16 +596,15 @@ def test_ceiling_persists_with_the_floor(tmp_path):
 
 
 def test_home_xy_always_lifts_z_to_200_first(api):
-    """Every X/Y home lifts Z to 200 mm first; refuses when it can't."""
+    """Every X/Y home lifts Z to 200 mm first, in the printer's own Z; with Z
+    unknown it refuses (no typed or declared reference)."""
     from apps import server as srv
     pr = srv.hub.printer
     inner = getattr(pr, "_inner", pr)
-    assert api.post("/api/machine/home", json={"axes": "X Y"}).status_code == 409        # Z unknown, no height given
-    n0 = len(inner.log)
-    assert api.post("/api/machine/home", json={"axes": "X Y", "z_now": 100}).status_code == 200
-    new = [ln for ln in inner.log[n0:] if ln.upper().startswith(("G0", "G1", "G28", "SET_KIN"))]
-    assert new[0].upper().startswith("SET_KIN") and "Z200" in new[1] and new[2].upper().startswith("G28")
-    api.post("/api/machine/set_z", json={"z": 60.0, "up_mm": 140.0})                      # ceiling 200
+    assert api.post("/api/machine/home", json={"axes": "X Y"}).status_code == 409        # printer doesn't know Z
+    assert api.post("/api/machine/home", json={"axes": "X Y", "z_now": 100}).status_code == 409   # no typed heights
+    _sim_printer_home_all()
+    inner.script("G1 Z40")
     n0 = len(inner.log)
     r = api.post("/api/machine/home", json={"axes": "X Y"})
     assert r.status_code == 200, r.text
@@ -605,5 +612,3 @@ def test_home_xy_always_lifts_z_to_200_first(api):
     zi = next(i for i, ln in enumerate(new) if "Z200" in ln)
     hi = next(i for i, ln in enumerate(new) if ln.upper().startswith("G28"))
     assert zi < hi                                              # up first, then home
-    api.post("/api/machine/set_z", json={"z": 60.0, "up_mm": 100.0})                      # ceiling 160 < 200
-    assert api.post("/api/machine/home", json={"axes": "X Y"}).status_code == 409

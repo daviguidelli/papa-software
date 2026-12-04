@@ -52,8 +52,8 @@ def safe_home(printer, axes: str = "", z_now: float | None = None) -> None:
             printer.script(f"SET_KINEMATIC_POSITION Z={float(z_now):.4f}")
             p = printer.position()
         if "z" not in p.homed:
-            raise HomeError(f"Z is not known, so it can't lift to {HOME_LIFT_Z:.0f} mm before homing X and Y. "
-                            "Confirm the toolhead's current height so it can lift first.")
+            raise HomeError(f"The printer doesn't know Z, so it can't lift to {HOME_LIFT_Z:.0f} mm before homing X and Y. "
+                            "Home the printer its own way first (Mainsail: Home All), then use Home XY here.")
         if float(p.z) < HOME_LIFT_Z - 1e-6:
             printer.script(f"G90\nG1 Z{HOME_LIFT_Z:.3f} F600")
         z = float(printer.position().z)

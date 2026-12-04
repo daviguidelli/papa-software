@@ -1214,11 +1214,7 @@ const padEl=$('#pad');
 $('#zup').className='jogbtn';$('#zup').onclick=()=>{if(!S.hold)jog(0,0,S.step)};$('#zdn').onclick=()=>{if(!S.hold)jog(0,0,-S.step)};
 bindHold($('#zup'),0,0,1);bindHold($('#zdn'),0,0,-1);paintMode();
 $('#hXY').onclick=()=>{if(confirm('Home X and Y? Z rises to 200 mm first, then X and Y home.'))run('home XY',async()=>{
-  try{setPos(await post('/api/machine/home',{axes:'X Y'}))}
-  catch(e){if(!/Z is not known/.test(e.message||''))throw e;let g={};try{g=await api('/api/guard')}catch(_){}
-    const v=prompt('Z has been forgotten (restart or motors off), so it must be told the toolhead\'s height before it can lift to 200 mm.\n\nType the toolhead\'s CURRENT Z height in mm. '+(g.last_z!=null?`The last known Z was ${(+g.last_z).toFixed(2)} mm; keep it only if the head has not moved or sagged since.`:'')+'\nType it as accurately as you can: it lifts by (200 minus this number).',g.last_z!=null?(+g.last_z).toFixed(2):'');
-    if(v===null||v.trim()==='')throw new Error('Not homed: the current Z height is needed first.');
-    setPos(await post('/api/machine/home',{axes:'X Y',z_now:+v}))}})};
+  setPos(await post('/api/machine/home',{axes:'X Y'}))})};
 $('#hZ').onclick=()=>{if(confirm('Home Z? Keep a hand on E-STOP.'))run('home Z',async()=>{setPos(await post('/api/machine/home',{axes:'Z'}))})};
 $('#estop').onclick=async()=>{try{await post('/api/machine/estop');say('Emergency stop sent. Restart firmware (Mainsail) and re-home.','err');log('E-STOP','err')}catch(e){say(String(e.message||e),'err')}};
 

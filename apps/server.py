@@ -726,14 +726,10 @@ def home(payload: dict | None = None) -> dict:
             "switch and homing config are verified, then start the server with "
             "PAPA_ALLOW_Z_HOME=1.",
         )
-    xy = not axes or "X" in axes or "Y" in axes
-    if xy and hub.guard.ceiling is not None and hub.guard.ceiling < HOME_LIFT_Z - 1e-6:
-        raise HTTPException(409, f"The Z ceiling is {hub.guard.ceiling:.1f} mm, below the {HOME_LIFT_Z:.0f} mm that Z must "
-                                 "lift to before X and Y home. Set the Z reference so 200 mm is allowed "
-                                 "(Z reference: call Z + room above >= 200), then home X and Y.")
-    z_now = (payload or {}).get("z_now")
+    if hub.guard.ceiling is not None:            # no declared references: the printer's own Z and limits only
+        hub.guard.set_ceiling(None)
     try:
-        hub.printer.home(" ".join(axes), z_now=None if z_now is None else float(z_now))
+        hub.printer.home(" ".join(axes))
     except HomeError as exc:
         raise HTTPException(409, str(exc)) from exc
     return position()
@@ -6096,7 +6092,17 @@ def set_heights(payload: dict) -> dict:
     raw["abs"] = ab
     _patch_calibration({"zhome": raw})
     st = _zhome_settings()
+    _floor_from_heights(st)
     return {"heights": {k: zhomemod.absolute(st, n) for k, n in names.items()}, "typed": {k: ab.get(n) for k, n in names.items()}}
+
+
+def _floor_from_heights(st: dict | None = None) -> None:
+    """The lowest Z allowed comes from the printer-Z heights (just under the
+    glass), never from a declared reference; no ceiling but the machine's."""
+    st = st or _zhome_settings()
+    if any(v is not None for v in (st.get("abs") or {}).values()):
+        hub.guard.set_floor(zhomemod.floor_z(st))
+        hub.guard.set_ceiling(None)
 
 
 @app.get("/api/heights")
@@ -6104,6 +6110,8 @@ def get_heights() -> dict:
     names = {"glass": "slide_mm", "pickup": "pickup_mm", "bin": "bin_mm", "safe": "safe_mm"}
     st = _zhome_settings()
     ab = st.get("abs") or {}
+    if ab and hub.guard.floor is None:
+        _floor_from_heights(st)
     p = hub.printer.position()
     return {"heights": {k: zhomemod.absolute(st, n) for k, n in names.items()}, "typed": {k: ab.get(n) for k, n in names.items()},
             "z_now": round(float(p.z), 3) if "z" in p.homed else None}
