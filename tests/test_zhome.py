@@ -548,37 +548,20 @@ def test_simple_run_defaults_to_the_saved_slot_point(homed_cell):
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
 
 
-@pytest.mark.skip(reason="Run switched off until its safety checks are fixed")
-def test_run_routine_grips_then_calibrates_then_scribes_each_slide_with_a_fresh_swab(homed_cell, monkeypatch):
+def test_run_uses_routine2_check_scribe_dispose_grip_and_never_changes_z(homed_cell):
     c = homed_cell
     srv = c.server
-    mock, cell = srv.hub.printer._inner, srv.hub.loadcell
-    real_script = mock.script
-
-    def script(gcode, wait=True):                      # the cell is fixed in the world: a new Z frame moves it
-        z0 = mock.z
-        real_script(gcode, wait)
-        if "SET_KINEMATIC_POSITION" in gcode.upper():
-            cell.contact_z += mock.z - z0
-    monkeypatch.setattr(mock, "script", script)
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
     c.post("/api/routine3x3/slot-corner", json={"slot": 1, "x": 205.673, "y": 90.079})
     c.post("/api/routine3x3/slot-corner", json={"slot": 2, "x": 150.0, "y": 90.0})
     c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
-    # no Z calibration on the cell yet: the run says how to do the first one
+    srv.hub.cal.raw.setdefault("zhome", {}).pop("homed_at", None)
     r = c.post("/api/run/routine", json={"slots": [1, 2], "swab": 3})
-    assert r.status_code == 200, r.text
-    s = c.get("/api/run/routine").json()
-    end = time.time() + 20
-    while s["busy"] and time.time() < end:
-        time.sleep(0.03)
-        s = c.get("/api/run/routine").json()
-    if not srv.hub.cal.raw.get("zhome", {}).get("homed_at"):
-        assert "first one by hand" in s["status"]["error"]
-    # first calibration by hand, then the run
-    c.post("/api/machine/move", json={"x": 100, "y": 100, "z": 60, "speed_mm_s": 100})
-    assert c.post("/api/run/lc-over").status_code == 200
-    assert c.post("/api/run/lc-calibrate").status_code == 200, "first Z by hand"
+    assert r.status_code == 400 and "Home Z on the load cell first" in r.text and not moves(c)[-1:] == []
+    assert c.post("/api/zhome/run").status_code == 200
+    c.post("/api/machine/move", json={"z": 90, "speed_mm_s": 100})
+    srv.hub.loadcell.contact_z = 50.12
+    k0 = len(kin(c))
     r = c.post("/api/run/routine", json={"slots": [1, 2], "swab": 3})
     assert r.status_code == 200, r.text
     end = time.time() + 30
@@ -590,12 +573,12 @@ def test_run_routine_grips_then_calibrates_then_scribes_each_slide_with_a_fresh_
     st = s["status"]
     assert st["finished"] and not st["error"], st
     names = [x["name"] for x in st["steps"]]
-    assert names[:4] == ["Slide 1 · grip swab 3", "Slide 1 · calibrate Z on the load cell",
-                         "Slide 1 · scribe", "Slide 1 · swab 3 into the bin"]
-    assert names[4] == "Slide 2 · grip swab 4" and names[-1] == "Park at safe Z"
-    assert [z["swab"] for z in s["zlog"]] == [3, 4] and all(abs(z["contact_moved_mm"]) < 0.5 for z in s["zlog"])
+    assert names[0] == "[slide 1] Check Z on the load cell (Z unchanged)"
+    assert any(n.startswith("[swab 3]") for n in names) and any(n.startswith("[swab 4]") for n in names)
+    assert names[-1] == "Park at safe Z"
+    assert len(kin(c)) == k0, "the run never redefines Z"
+    assert len(s["zlog"]) == 2 and all(abs(z["contact_moved_mm"]) < 0.5 for z in s["zlog"])
     assert s["next_swab"] == 5
-    # a run with no swab given takes the next fresh one; not enough swabs is refused before moving
     c.post("/api/run/next-swab", json={"swab": 24})
     r = c.post("/api/run/routine", json={"slots": [1, 2]})
     assert r.status_code == 400 and "Not enough swabs" in r.text

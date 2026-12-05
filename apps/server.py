@@ -7127,48 +7127,14 @@ def _run_next_swab() -> int:
         return 1
 
 
-def _cell_zcal_auto() -> dict:
-    """With a swab in the jaws: rise to safe Z, go over the load cell, come down
-    to a little above where the last contact was (ref_z + probe start), probe
-    down to 1.1 N and set Z from it. Reports how far the contact moved (mm),
-    which is how much longer or shorter this swab sits than the last one."""
-    st = _zhome_settings()
-    lc, sp = hub.cal.load_cell, hub.machine.speeds
-    if not lc.get("xy_set"):
-        raise routinemod.RoutineError("The load cell position is not set (Setup, Load cell).")
-    if not st.get("homed_at"):
-        raise routinemod.RoutineError("No Z calibration on the load cell yet. Do the first one by hand: "
-                                      "Setup, Load cell, tip 3-5 mm above the cell, Calibrate Z here.")
-    p = hub.printer.position()
-    if not all(a in p.homed for a in "xyz"):
-        raise routinemod.RoutineError("The printer needs X, Y and Z known (Home XY first).")
-    safe = zhomemod.absolute(st, "safe_mm") or _auto_settings().get("safe_z")
-    zv = min(float(sp.get("z_lift", 10.0)), 10.0)
-    if safe is not None and p.z < float(safe):
-        hub.printer.move(z=float(safe), speed_mm_s=zv)
-    hub.printer.move(x=float(lc["x"]), y=float(lc["y"]), speed_mm_s=float(sp.get("travel", 100.0)))
-    start = float(st["ref_z"]) + float(st["probe_start_mm"])
-    hub.printer.move(z=start, speed_mm_s=zv)
-    hub.stop_sampler()
-    try:
-        _loadcell_alive()
-        r = _lc_calibrate_here()
-    except HTTPException as exc:
-        raise routinemod.RoutineError(str(exc.detail)) from exc
-    moved = float(r["contact_z_before"]) - float(st["ref_z"])
-    out = {"contact_moved_mm": round(moved, 2), "force_n": r["force_n"], "at": time.time()}
-    _patch_calibration({"run": {**(hub.cal.raw.get("run") or {}), "last_zcal": out}})
-    return out
-
-
 @app.post("/api/run/routine")
 def run_routine(payload: dict) -> dict:
-    """The Run tab's Start: {slots: [k, ...], swab: n (optional, else the next
-    fresh one)}. For every slot, in order: grip a fresh swab, calibrate Z on
-    the load cell, scribe the slot on its confirmed position, swab into the
-    bin. Park at safe Z at the end. Everything is checked before anything moves."""
-    raise HTTPException(423, "Run is switched off until its safety checks are fixed (missed swab, blind Z "
-                             "descent to the load cell, X/Y offset). Nothing moved.")
+    """The Run tab's Start, on Routine 2's proven sequence (the demo 2 one):
+    the swab is already in the jaws; for every chosen slot, in order: check Z
+    on the load cell (Z is NOT changed, the drift is reported), scribe the slot
+    on its confirmed position, swab into the bin, grip the next swab. Park at
+    safe Z at the end. Needs Z homed on the load cell first (Start up / Home Z
+    on load cell). Everything is checked before anything moves."""
     hub.require_idle()
     hub.stop_sampler()
     slots = [int(v) for v in (payload.get("slots") or [])]
@@ -7177,28 +7143,44 @@ def run_routine(payload: dict) -> dict:
     n0 = int(payload.get("swab") or _run_next_swab())
     if not 1 <= n0 <= automod.SWAB_COUNT:
         raise HTTPException(400, f"Swab must be 1 to {automod.SWAB_COUNT}.")
+    if n0 - 1 + len(slots) > automod.SWAB_COUNT:
+        raise HTTPException(400, f"Not enough swabs: {len(slots)} slides from swab {n0} need swabs up to "
+                                 f"{n0 + len(slots) - 1}, the rack has {automod.SWAB_COUNT}.")
     st = _zhome_settings()
-    for name, what in (("slide_mm", "glass"), ("safe_mm", "travel (safe)")):
-        if zhomemod.absolute(st, name) is None:
-            raise HTTPException(400, f"Set the {what} height first (Setup, Positions & heights).")
-    jobs = []
+    if not st.get("homed_at"):
+        raise HTTPException(400, "Home Z on the load cell first (Setup, Autonomous: Start up or Home Z on load cell).")
+    z = zhomemod.absolute(st, "slide_mm")
+    safe_v = zhomemod.absolute(st, "safe_mm") or _auto_settings().get("safe_z")
+    if z is None or safe_v is None:
+        raise HTTPException(400, "Set the glass and travel (safe) heights first.")
+    slides = []
     for k in slots:
         try:
-            jobs.append((f"Slide {k}", _slot_scrub(k)))
+            sc_ = _slot_scrub(k)
         except HTTPException as exc:
             raise HTTPException(exc.status_code, f"Slide {k}: {exc.detail}") from exc
+        sc_["start"] = {**sc_["start"], "z": z}
+        slides.append((f"slide {k}", sc_))
     _loadcell_alive()
-    safe = float(zhomemod.absolute(st, "safe_mm"))
+    safe = float(safe_v)
+    lc, zc, sp = hub.cal.load_cell, hub.machine.zcal, hub.machine.speeds
+    hub.routine2.zlog = []
 
-    def took(n: int) -> None:
-        _patch_calibration({"run": {**(hub.cal.raw.get("run") or {}), "next_swab": n + 2}})
+    def check_fn(stop):
+        r = zhomemod.check(hub.printer, hub.loadcell, lc, zc, sp, _zhome_settings(), safe, stop)
+        _patch_calibration({"zhome": {"last_check": r}})
+        n = len(hub.routine2.zlog)
+        hub.routine2.zlog.append({"slide": slides[n][0] if n < len(slides) else "", "swab": None,
+                                  "contact_moved_mm": round(float(r["drift_mm"]), 2), "force_n": r["force_n"]})
+        return r
 
     try:
-        hub.thread = hub.routine2.start_run(_auto_settings, jobs, n0 - 1, _cell_zcal_auto,
-                                            lambda: zhomemod.park(hub.printer, safe), zhomemod.floor_z(st),
-                                            on_grip=took)
+        hub.thread = hub.routine2.start_many(_auto_settings(), slides, hub.guard.ref, hub.guard.floor,
+                                             check_fn, lambda: zhomemod.park(hub.printer, safe), n0 - 1,
+                                             _routine2_extra(), action="routine3x3")
     except (routinemod.RoutineError, scrubmod.ScrubError) as exc:
         raise HTTPException(400, str(exc)) from exc
+    _patch_calibration({"run": {**(hub.cal.raw.get("run") or {}), "next_swab": min(automod.SWAB_COUNT, n0 + len(slots))}})
     return run_routine_status()
 
 
@@ -7207,9 +7189,16 @@ def run_routine_status() -> dict:
     r = hub.routine2
     busy = bool(hub.thread is not None and hub.thread.is_alive())
     st = r.status.as_dict()
-    return {"busy": busy, "status": st if st.get("action") == "runall" else None,
+    return {"busy": busy, "status": st if st.get("action") in ("runall", "routine3x3") else None,
             "zlog": list(getattr(r, "zlog", []) or []), "next_swab": _run_next_swab(),
-            "last_zcal": (hub.cal.raw.get("run") or {}).get("last_zcal")}
+            "last_zcal": _last_check_view()}
+
+
+def _last_check_view() -> dict | None:
+    c = (hub.cal.raw.get("zhome") or {}).get("last_check")
+    if not c:
+        return None
+    return {"contact_moved_mm": round(float(c.get("drift_mm", 0)), 2), "force_n": c.get("force_n"), "at": c.get("at")}
 
 
 @app.post("/api/run/next-swab")

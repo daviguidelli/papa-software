@@ -431,10 +431,10 @@
 
     <div class="card rnStep" data-rnpanel="3" hidden style="padding:16px;display:grid;gap:14px">
       <span class="label" style="margin:0">3 · Run</span>
-      <p class="note" style="margin:0">For each slide, in order: grip a fresh swab → calibrate Z on the load cell (1.1 N) → scribe → swab into the bin. Parks at the safe height at the end. Keep a hand near E-STOP.</p>
+      <p class="note" style="margin:0">Routine 2's sequence (demo 2). Before Start: <b>Z homed on the load cell</b> (Setup → Autonomous: Start up) and <b>a swab already in the jaws</b>. For each slide: check Z on the load cell (Z is not changed, the drift is shown) → scribe → swab into the bin → grip the next swab. Parks at the safe height at the end. Keep a hand near E-STOP.</p>
       <div><span style="font-size:13px">Slides to scribe</span><div id="rnSlots" style="display:grid;grid-template-columns:repeat(3,minmax(0,150px));gap:6px;margin-top:6px"></div></div>
       <div class="row" style="gap:12px;align-items:center;flex-wrap:wrap">
-        <label class="rgInl">first swab <input type="number" id="rnSwab" min="1" max="24" step="1" style="width:70px"></label>
+        <label class="rgInl">next swab to pick up <input type="number" id="rnSwab" min="1" max="24" step="1" style="width:70px"></label>
         <span class="muted" id="rnSwabNote" style="font-size:12.5px"></span>
       </div>
       <div class="row" style="gap:10px;flex-wrap:wrap">
@@ -459,11 +459,7 @@
         <button class="gold" id="lcxSetXY">Load cell is under the tip: save X Y</button>
         <button id="smOver">Move over the load cell (X and Y only)</button>
       </div>
-      <div>
-        <b style="font-size:14px">First Z calibration (by hand, once)</b>
-        <p class="note" style="margin:4px 0 8px">Swab in the jaws, tip over the load cell, lowered with <b>Z−</b> to <b>3–5 mm above</b> it. After this, every run calibrates Z by itself with each new swab.</p>
-        <button class="primary" id="lcxCal">Calibrate Z here</button>
-      </div>
+      <p class="note" style="margin:0"><b>Z home:</b> Setup → <b>Autonomous (routine 2)</b> → Start up or Home Z on load cell (the demo 2 procedure). The Run tab only checks Z, it never changes it.</p>
       <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
         <label class="rgInl">next fresh swab <input type="number" id="lcxSwab" min="1" max="24" step="1" style="width:70px"></label>
         <button class="sm" id="lcxSwabSave">Save</button>
@@ -3067,7 +3063,7 @@ function rnPaintSlots(){const a=typeof RG!=='undefined'&&RG.info,ok=rnConfirmed(
   $('#rnSlots').innerHTML=lay.map(k=>{const x=L.find(y=>y.k===k)||{k,ok:false,st:'—'},on=RN.pick.includes(k);
     return `<label style="display:flex;gap:8px;align-items:center;padding:8px;border:1px solid var(--line);opacity:${x.ok?1:.45};text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink)"><input type="checkbox" data-rnslot="${k}" ${on?'checked':''} ${x.ok?'':'disabled'}><b style="font-size:16px">${k}</b><span class="muted" style="font-size:11.5px">${x.ok?'confirmed':esc(x.st||'')}</span></label>`}).join('');
   const n=RN.pick.length,s0=+$('#rnSwab').value||1;
-  $('#rnSwabNote').textContent=n?`uses swabs ${s0}–${s0+n-1}`+(s0+n-1>24?' · not enough swabs in the rack':''):(ok.length?'tick the slides to scribe':'no confirmed slide yet: step 2')}
+  $('#rnSwabNote').textContent=n?`picks up swabs ${s0}–${s0+n-1} after each slide`+(s0+n-1>24?' · not enough swabs in the rack':''):(ok.length?'tick the slides to scribe':'no confirmed slide yet: step 2')}
 document.addEventListener('change',e=>{const c=e.target.closest('[data-rnslot]');if(!c)return;const k=+c.dataset.rnslot;RN.pick=c.checked?[...new Set([...RN.pick,k])].sort((a,b)=>a-b):RN.pick.filter(x=>x!==k);rnPaintSlots()});
 $('#rnSwab').oninput=rnPaintSlots;
 async function rnLoad(){try{const j=await api('/api/scrub');const st=j.settings||j;const a=st.area||{},b=(st.bridges||[]).length;
@@ -3076,8 +3072,8 @@ async function rnLoad(){try{const j=await api('/api/scrub');const st=j.settings|
 function rnPaint(){const j=RN.st;if(!j)return;const st=j.status;
   $('#rnZnow').textContent=S.pos?`Z now ${fmt(S.pos[2],2)}`:'';
   const zl=j.zlog||[],lz=j.last_zcal;
-  $('#rnZ').innerHTML=(zl.length?zl:[]).map(z=>`${esc(z.slide)} · swab ${z.swab}: contact ${z.contact_moved_mm>=0?'+':''}${fmt(z.contact_moved_mm,2)} mm vs last, ${fmt(z.force_n,2)} N`).join('<br>')
-    ||(lz?`Last Z calibration: contact ${lz.contact_moved_mm>=0?'+':''}${fmt(lz.contact_moved_mm,2)} mm vs the one before, ${fmt(lz.force_n,2)} N`:'No Z calibration on the load cell yet (Setup → Load cell & Z).');
+  $('#rnZ').innerHTML=(zl.length?zl:[]).map(z=>`${esc(z.slide)}: Z check drift ${z.contact_moved_mm>=0?'+':''}${fmt(z.contact_moved_mm,2)} mm, ${fmt(z.force_n,2)} N`).join('<br>')
+    ||(lz?`Last Z check: drift ${lz.contact_moved_mm>=0?'+':''}${fmt(lz.contact_moved_mm,2)} mm, ${fmt(lz.force_n,2)} N`:'No Z check yet. Home Z on the load cell first: Setup → Autonomous (routine 2) → Start up.');
   if(!st){$('#rnLog').innerHTML='';$('#rnErr').textContent='';return}
   const steps=st.steps||[],done=steps.filter(x=>x.state==='done').length,cur=steps.find(x=>x.state==='running'),bad=steps.find(x=>x.state==='failed');
   $('#rnErr').textContent=st.error?'⚠ '+st.error+(bad?`  (at: ${bad.name})`:''):'';
@@ -3087,7 +3083,7 @@ function rnPaint(){const j=RN.st;if(!j)return;const st=j.status;
 async function rnPoll(){try{RN.st=await api('/api/run/routine');rnPaint();lcxPaint()}catch(e){}
   clearTimeout(RN.timer);if((S.mode==='run'||S.mode==='lc')&&RN.st&&RN.st.busy)RN.timer=setTimeout(rnPoll,700)}
 $('#rnStart').onclick=()=>{const k=RN.pick||[],s0=+$('#rnSwab').value;if(!k.length){$('#rnErr').textContent='⚠ Tick at least one confirmed slide.';return}
-  if(!confirm(`Scribe slide${k.length>1?'s':''} ${k.join(', ')} with swab${k.length>1?'s':''} ${s0}${k.length>1?'–'+(s0+k.length-1):''}?\n\nFor each slide: grip a fresh swab, calibrate Z on the load cell, scribe, swab into the bin. Parks at the safe height at the end.\n\nKeep a hand near E-STOP.`))return;
+  if(!confirm(`Scribe slide${k.length>1?'s':''} ${k.join(', ')} with swab${k.length>1?'s':''} ${s0}${k.length>1?'–'+(s0+k.length-1):''}?\n\nIs a swab in the jaws and Z homed on the load cell?\n\nFor each slide: check Z on the load cell (Z unchanged), scribe, swab into the bin, grip the next swab. Parks at the safe height at the end.\n\nKeep a hand near E-STOP.`))return;
   run('Run started',async()=>{$('#rnErr').textContent='';try{RN.st={...(RN.st||{}),...await post('/api/run/routine',{slots:k,swab:s0})}}catch(e){$('#rnErr').textContent='⚠ Not started: '+(e.message||e);throw e}rnPaint();rnPoll()})};
 $('#rnStop').onclick=()=>run('Stopped',async()=>{await post('/api/run/stop',{});setTimeout(rnPoll,400)});
 {const _pr=paint;paint=function(){_pr();if(S.mode==='run'){$('#rnZnow').textContent=S.pos?`Z now ${fmt(S.pos[2],2)}`:'';if(RN.step===3&&typeof RG!=='undefined'&&RG.info)rnPaintSlots()}}}
@@ -3095,11 +3091,9 @@ $('#rnStop').onclick=()=>run('Stopped',async()=>{await post('/api/run/stop',{});
 // ---- Setup · Load cell & Z
 function lcxPaint(){const l=(S.cal&&S.cal.load_cell)||{};
   $('#lcxInfo').innerHTML=`<div>Load cell X Y: <b>${l.xy_set?`X ${fmt(l.x,2)} · Y ${fmt(l.y,2)}`:'<span class="err">not saved</span>'}</b></div>`
-    +`<div>Last Z calibration: <b>${RN.st&&RN.st.last_zcal?`contact ${RN.st.last_zcal.contact_moved_mm>=0?'+':''}${fmt(RN.st.last_zcal.contact_moved_mm,2)} mm, ${fmt(RN.st.last_zcal.force_n,2)} N`:'—'}</b></div>`;
+    +`<div>Last Z check: <b>${RN.st&&RN.st.last_zcal?`drift ${RN.st.last_zcal.contact_moved_mm>=0?'+':''}${fmt(RN.st.last_zcal.contact_moved_mm,2)} mm, ${fmt(RN.st.last_zcal.force_n,2)} N`:'—'}</b></div>`;
   if(RN.st&&document.activeElement!==$('#lcxSwab'))$('#lcxSwab').value=RN.st.next_swab}
 $('#lcxSetXY').onclick=()=>run('Load cell X Y saved',async()=>{await post('/api/loadcell/position',{capture_xy:true});await loadCal();lcxPaint()});
-$('#lcxCal').onclick=()=>{if(!confirm('Calibrate Z on the load cell from here? The tip must be over the cell, 3–5 mm above it, with a swab in the jaws. It steps down to 1.1 N, sets Z, then rises to the safe height.'))return;
-  run('Z calibrated',async()=>{let r;try{r=await post('/api/run/lc-calibrate',{})}catch(e){$('#lcxMsg').textContent='⚠ '+(e.message||e);throw e}$('#lcxMsg').textContent=`Z set from the contact (${fmt(r.force_n,2)} N). Runs now calibrate Z by themselves.`;await loadCal();rnPoll()})};
 $('#lcxSwabSave').onclick=()=>run('Next swab saved',async()=>{RN.st=await post('/api/run/next-swab',{swab:+$('#lcxSwab').value});lcxPaint();rnPaint()});
 </script>
 </body>
