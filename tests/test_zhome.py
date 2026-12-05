@@ -595,3 +595,18 @@ def test_run_uses_routine2_check_scribe_dispose_grip_and_never_changes_z(homed_c
     pv = c.get("/api/run/preview?slots=1").json()
     assert pv["ready"], pv["problems"]
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+
+
+def test_slide_nudge_moves_every_slide_start(homed_cell):
+    c = homed_cell
+    srv = c.server
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+    c.post("/api/routine3x3/slot-corner", json={"slot": 1, "x": 205.673, "y": 90.079})
+    c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
+    a = srv._slot_scrub(1)["start"]
+    assert c.post("/api/run/slide-nudge", json={"dx": -2, "dy": -1}).status_code == 200
+    b = srv._slot_scrub(1)["start"]
+    assert (round(b["x"] - a["x"], 3), round(b["y"] - a["y"], 3)) == (-2.0, -1.0)
+    assert c.post("/api/run/slide-nudge", json={"dx": 20}).status_code == 400
+    c.post("/api/run/slide-nudge", json={"dx": 0, "dy": 0})
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})

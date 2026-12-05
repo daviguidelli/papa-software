@@ -4817,7 +4817,33 @@ def _slot_scrub(k: int, force: bool = False) -> dict:
     else:
         s = regmod.corrected_settings(_slot_settings(k), ot, ot, 0.0, hub.machine.axes, float(z), _reg_ref())
     s["start"] = {**s["start"], "ref": hub.guard.ref}
+    dx, dy = _slide_nudge()
+    if dx or dy:                      # one correction for every slide, in printer mm (+X right, +Y back)
+        s["start"] = {**s["start"], "x": round(float(s["start"]["x"]) + dx, 4), "y": round(float(s["start"]["y"]) + dy, 4)}
     return s
+
+
+def _slide_nudge() -> tuple[float, float]:
+    v = (hub.cal.raw.get("run") or {}).get("slide_nudge") or [0.0, 0.0]
+    try:
+        return float(v[0]), float(v[1])
+    except (TypeError, ValueError, IndexError):
+        return 0.0, 0.0
+
+
+@app.post("/api/run/slide-nudge")
+def run_slide_nudge(payload: dict) -> dict:
+    """{dx, dy} in printer mm added to every slide's scribe start (+X right, +Y back;
+    left = negative X, toward the front = negative Y). Saved."""
+    hub.require_idle()
+    try:
+        dx, dy = float(payload.get("dx", 0)), float(payload.get("dy", 0))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, "dx and dy in mm") from exc
+    if abs(dx) > 10 or abs(dy) > 10:
+        raise HTTPException(400, "A slide correction over 10 mm is a setup problem, not a nudge.")
+    _patch_calibration({"run": {**(hub.cal.raw.get("run") or {}), "slide_nudge": [round(dx, 3), round(dy, 3)]}})
+    return {"slide_nudge": [round(dx, 3), round(dy, 3)]}
 
 
 @app.post("/api/routine3x3/scrub")
@@ -7219,7 +7245,7 @@ def _run_build(slots: list[int], swabs: list[int]) -> dict:
             "load_cell": {"x": lc.get("x"), "y": lc.get("y"), "set": bool(lc.get("xy_set"))},
             "bin": [a["bin"]["x"], a["bin"]["y"]] if a.get("bin") else None,
             "swabs_taught": [i + 1 for i, w in enumerate(sw[:automod.SWAB_COUNT]) if w],
-            "safe_z": RUN_SAFE_Z, "_jobs": jobs}
+            "safe_z": RUN_SAFE_Z, "slide_nudge": list(_slide_nudge()), "_jobs": jobs}
 
 
 def _run_slots_arg(v) -> list[int]:

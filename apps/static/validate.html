@@ -451,6 +451,13 @@
         </div>
         <div class="mono" id="rnHabs" style="font-size:12.5px;margin-top:6px"></div>
       </div>
+      <div><b style="font-size:14px">Slide correction</b> <span class="muted" style="font-size:12.5px">added to every slide's start, mm. Left = −X, right = +X, toward the back = +Y, toward the front (south) = −Y.</span>
+        <div class="row" style="gap:10px;margin-top:6px;flex-wrap:wrap;align-items:flex-end">
+          <label>X mm<input type="number" step="0.1" id="rnNx" style="width:90px"></label>
+          <label>Y mm<input type="number" step="0.1" id="rnNy" style="width:90px"></label>
+          <button class="sm gold" id="rnNSave">Save</button><span class="mono" id="rnNMsg" style="font-size:12.5px"></span>
+        </div>
+      </div>
       <div><b style="font-size:14px">Swabs</b> <span class="muted" id="rnSwabNote" style="font-size:12.5px"></span>
         <div style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;margin-top:8px">
           <div id="rnRack" style="display:grid;grid-template-columns:repeat(2,44px);gap:6px 10px"></div>
@@ -3143,6 +3150,8 @@ function rnSwSave(){LS.set('rnSw',JSON.stringify(RN.sw))}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-rnsw]');if(!b||b.disabled)return;const n=+b.dataset.rnsw,need=Math.max(0,rnChosen().length-1);
   if(RN.sw.includes(n))RN.sw=RN.sw.filter(x=>x!==n);else if(RN.sw.length<need)RN.sw.push(n);else{rnErr(need?`Only ${need} swab${need>1?'s':''} needed: tap a green one to free it first.`:'One slide: it uses the swab in the jaws, no rack swab.');return}
   rnErr('');rnSwSave();rnPreview()});
+$('#rnNSave').onclick=()=>run('Slide correction saved',async()=>{const dx=parseFloat($('#rnNx').value)||0,dy=parseFloat($('#rnNy').value)||0;
+  try{const r=await post('/api/run/slide-nudge',{dx,dy});$('#rnNMsg').textContent=`saved ✓ X ${fmt(r.slide_nudge[0],2)} · Y ${fmt(r.slide_nudge[1],2)}`}catch(e){$('#rnNMsg').textContent='⚠ '+(e.message||e);throw e}await rnPreview()});
 $('#rnHEdit').onclick=()=>{const on=$('#rnHEdit').textContent==='Edit heights';document.querySelectorAll('[data-rnh]').forEach(i=>i.disabled=!on);$('#rnHEdit').textContent=on?'Lock heights':'Edit heights'};
 $('#rnPsSave').onclick=()=>rnStep1('Probe start saved',async()=>{await post('/api/loadcell/position',{capture_xy:false,capture_z:true});await loadCal()});
 async function rnPreview(){const need=Math.max(0,rnChosen().length-1);if(RN.sw.length>need){RN.sw=RN.sw.slice(0,need);rnSwSave()}
@@ -3153,6 +3162,7 @@ function rnPaintCheck(){const pv=RN.pv;if(!pv)return;const h=pv.heights||{};
   for(const [k,n] of Object.entries(map)){const el=document.querySelector(`[data-rnh="${n}"]`);if(el&&document.activeElement!==el&&h[k])el.value=h[k].offset_mm??''}
   $('#rnHabs').innerHTML=Object.entries(h).map(([k,v])=>`${k}: Z ${v.z==null?'—':fmt(v.z,2)}`+(v.panel_z!=null&&v.z!=null&&Math.abs(v.panel_z-v.z)>0.2?` <span style="color:#e0a030">(Heights panel says ${fmt(v.panel_z,2)}: not used)</span>`:'')).join(' · ');
   const sl=pv.slides||[],need=Math.max(0,sl.length-1),taught=pv.swabs_taught||[];
+  if(pv.slide_nudge){if(document.activeElement!==$('#rnNx'))$('#rnNx').value=pv.slide_nudge[0];if(document.activeElement!==$('#rnNy'))$('#rnNy').value=pv.slide_nudge[1]}
   $('#rnSwabNote').textContent=!sl.length?'':need?`Slide ${sl[0].slot} uses the swab in the jaws. Tap ${need} circle${need>1?'s':''} for slide${need>1?'s':''} ${sl.slice(1).map(r=>r.slot).join(', ')}, in order (${RN.sw.length}/${need}).`:`One slide: it uses the swab already in the jaws, nothing from the rack.`;
   $('#rnRack').innerHTML=Array.from({length:24},(_,i)=>i+1).map(n=>{const k=RN.sw.indexOf(n),ok=taught.includes(n);
     return `<button class="rnSw${k>=0?' on':''}" data-rnsw="${n}" ${ok?'':'disabled title="no saved position"'}>${n}${k>=0?`<small>sl ${sl[k+1]?sl[k+1].slot:''}</small>`:''}</button>`}).join('');
