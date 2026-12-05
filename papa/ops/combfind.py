@@ -102,7 +102,26 @@ def find_comb(rgb: np.ndarray, ppm: float, bounds_mm: tuple[float, float, float,
     dark = copper_dark(rgb)
     thr, _ = cv2.threshold(dark, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     thr = max(float(thr), 100.0)               # copper is strongly coloured; the cream mount and glass are not
-    mask = (dark > thr).astype(np.uint8)
+    strong = (dark > thr).astype(np.uint8)
+    # glare makes parts of the copper paler: weaker copper colour counts too where it
+    # joins on to clear copper (hysteresis); weak specks on their own do not
+    weak = (cv2.GaussianBlur(dark, (0, 0), max(1.0, ppm * 0.15)) > 0.65 * thr).astype(np.uint8)
+    n, lab = cv2.connectedComponents(weak, connectivity=8)
+    keep = np.zeros(n, bool)
+    keep[np.unique(lab[(strong > 0) & (weak > 0)])] = True
+    keep[0] = False
+    add = keep[lab] & (dark > 0.65 * thr)                              # sharp edges, no blur halo
+    if expect_centre_mm is not None and expect_size_mm is not None:
+        # only inside where the glass should be (+0.5 mm): the clamp beside it is faintly copper-coloured too
+        hx = (float(expect_size_mm[0]) / 2 + 0.5) * ppm
+        hy = (float(expect_size_mm[1]) / 2 + 0.5) * ppm
+        ex, ey = (float(expect_centre_mm[0]) - x0) * ppm, (y1 - float(expect_centre_mm[1])) * ppm
+        inside = np.zeros_like(add)
+        inside[max(0, int(ey - hy)):int(ey + hy) + 1, max(0, int(ex - hx)):int(ex + hx) + 1] = True
+        add &= inside
+    else:
+        add[:] = False
+    mask = np.maximum(strong, add.astype(np.uint8))
     if mask.mean() < 0.01:
         return _no("no copper-coloured area here")
     if expect_centre_mm is not None:
