@@ -555,13 +555,20 @@ def test_run_uses_routine2_check_scribe_dispose_grip_and_never_changes_z(homed_c
     c.post("/api/routine3x3/slot-corner", json={"slot": 1, "x": 205.673, "y": 90.079})
     c.post("/api/routine3x3/slot-corner", json={"slot": 2, "x": 150.0, "y": 90.0})
     c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
-    srv.hub.cal.raw.setdefault("zhome", {}).pop("homed_at", None)
     r = c.post("/api/run/routine", json={"slots": [1, 2], "swab": 3})
-    assert r.status_code == 400 and "Home Z on the load cell first" in r.text and not moves(c)[-1:] == []
+    assert r.status_code == 400 and "Home Z on the load cell" in r.text and "Swab 3 has no saved X Y" in r.text
+    assert c.post("/api/cal/swab", json={"n": 3, "x": 60.0, "y": 300.0, "z": 12.0}).status_code == 200
+    assert c.post("/api/cal/swab", json={"n": 4, "x": 80.0, "y": 300.0}).status_code == 200
+    c.post("/api/heights", json={"pickup": 41.0})              # the Heights panel's value: never used by Run
     assert c.post("/api/zhome/run").status_code == 200
     c.post("/api/machine/move", json={"z": 90, "speed_mm_s": 100})
     srv.hub.loadcell.contact_z = 50.12
+    pv = c.get("/api/run/preview?slots=1,2&swab=3").json()
+    assert pv["ready"], pv["problems"]
+    assert pv["heights"]["pickup"]["z"] == 53.0 and pv["heights"]["pickup"]["panel_z"] == 41.0
+    assert [r_["swab"] for r_ in pv["slides"]] == [3, 4] and pv["slides"][0]["swab_xy"] == [60.0, 300.0]
     k0 = len(kin(c))
+    log0 = len(srv.hub.printer._inner.log)
     r = c.post("/api/run/routine", json={"slots": [1, 2], "swab": 3})
     assert r.status_code == 200, r.text
     end = time.time() + 30
@@ -577,6 +584,9 @@ def test_run_uses_routine2_check_scribe_dispose_grip_and_never_changes_z(homed_c
     assert any(n.startswith("[swab 3]") for n in names) and any(n.startswith("[swab 4]") for n in names)
     assert names[-1] == "Park at safe Z"
     assert len(kin(c)) == k0, "the run never redefines Z"
+    log = srv.hub.printer._inner.log[log0:]
+    zs = {round(float(t[1:]), 3) for ln in log if ln.startswith(("G0", "G1")) for t in ln.split() if t.startswith("Z")}
+    assert 53.0 in zs and 12.0 not in zs and 41.0 not in zs, "one fixed grip Z from the Routine 2 offset"
     assert len(s["zlog"]) == 2 and all(abs(z["contact_moved_mm"]) < 0.5 for z in s["zlog"])
     assert s["next_swab"] == 5
     c.post("/api/run/next-swab", json={"swab": 24})

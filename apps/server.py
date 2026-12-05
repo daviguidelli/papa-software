@@ -7127,57 +7127,155 @@ def _run_next_swab() -> int:
         return 1
 
 
-@app.post("/api/run/routine")
-def run_routine(payload: dict) -> dict:
-    """The Run tab's Start, on Routine 2's proven sequence (the demo 2 one):
-    the swab is already in the jaws; for every chosen slot, in order: check Z
-    on the load cell (Z is NOT changed, the drift is reported), scribe the slot
-    on its confirmed position, swab into the bin, grip the next swab. Park at
-    safe Z at the end. Needs Z homed on the load cell first (Start up / Home Z
-    on load cell). Everything is checked before anything moves."""
-    hub.require_idle()
-    hub.stop_sampler()
-    slots = [int(v) for v in (payload.get("slots") or [])]
-    if not slots:
-        raise HTTPException(400, "Choose at least one slide.")
-    n0 = int(payload.get("swab") or _run_next_swab())
-    if not 1 <= n0 <= automod.SWAB_COUNT:
-        raise HTTPException(400, f"Swab must be 1 to {automod.SWAB_COUNT}.")
-    if n0 - 1 + len(slots) > automod.SWAB_COUNT:
-        raise HTTPException(400, f"Not enough swabs: {len(slots)} slides from swab {n0} need swabs up to "
-                                 f"{n0 + len(slots) - 1}, the rack has {automod.SWAB_COUNT}.")
+def _run_heights() -> dict:
+    """The Run's heights, ONLY from Routine 2's offsets above the load-cell
+    contact (ref_z + offset). The Heights panel's printer-Z values are shown
+    beside them but never used here."""
     st = _zhome_settings()
-    if not st.get("homed_at"):
-        raise HTTPException(400, "Home Z on the load cell first (Setup, Autonomous: Start up or Home Z on load cell).")
-    z = zhomemod.absolute(st, "slide_mm")
-    safe_v = zhomemod.absolute(st, "safe_mm") or _auto_settings().get("safe_z")
-    if z is None or safe_v is None:
-        raise HTTPException(400, "Set the glass and travel (safe) heights first.")
-    slides = []
-    for k in slots:
+    ref = float(st["ref_z"])
+    names = {"glass": "slide_mm", "pickup": "pickup_mm", "bin": "bin_mm", "safe": "safe_mm"}
+    out = {}
+    for k, n in names.items():
+        off = st.get(n)
+        out[k] = {"offset_mm": off, "z": None if off is None else round(ref + float(off), 3),
+                  "panel_z": (st.get("abs") or {}).get(n)}
+    return out
+
+
+def _run_build(slots: list[int], n0: int) -> dict:
+    """Everything the Run would do, checked, without moving: heights, the
+    swab for each slide (taught XY only, one fixed grip Z), the load cell,
+    and every problem that blocks Start."""
+    bad: list[str] = []
+    p = hub.printer.position()
+    st = _zhome_settings()
+    framed = st.get("ref") is not None and st.get("ref") == hub.guard.ref and "z" in p.homed
+    checks = {"xy_homed": all(a in p.homed for a in "xy"), "z_known": "z" in p.homed,
+              "z_on_cell": bool(framed), "load_cell_xy": bool(hub.cal.load_cell.get("xy_set")),
+              "load_cell_scaled": bool(getattr(hub.loadcell, "scaled", True))}
+    if not checks["xy_homed"]:
+        bad.append("Home X and Y (step 1).")
+    if not checks["z_on_cell"]:
+        bad.append("Home Z on the load cell with a swab in the jaws (step 1).")
+    if not checks["load_cell_xy"]:
+        bad.append("Save the load cell X Y (step 1).")
+    if not checks["load_cell_scaled"]:
+        bad.append("Scale the load cell (Manual, Load cell).")
+    h = _run_heights()
+    for k, label in (("glass", "glass"), ("pickup", "swab pickup"), ("bin", "bin"), ("safe", "safe travel")):
+        if h[k]["z"] is None:
+            bad.append(f"Set the {label} height (step 4).")
+    if h["safe"]["z"] is not None and any(h[k]["z"] is not None and h[k]["z"] > h["safe"]["z"]
+                                          for k in ("glass", "pickup", "bin")):
+        bad.append("The safe height must be above the glass, pickup and bin heights.")
+    a = _auto_settings()
+    sw = list(a.get("swabs") or [])
+    if not slots:
+        bad.append("Tick at least one confirmed slide (step 3).")
+    if not 1 <= n0 <= automod.SWAB_COUNT:
+        bad.append(f"Swab must be 1 to {automod.SWAB_COUNT}.")
+    elif n0 - 1 + len(slots) > automod.SWAB_COUNT:
+        bad.append(f"Not enough swabs: swabs {n0} to {n0 + len(slots) - 1} needed, the rack has {automod.SWAB_COUNT}.")
+    if not a.get("bin"):
+        bad.append("Save the bin position (Setup, Positions & heights).")
+    rows, jobs = [], []
+    for i, k in enumerate(slots):
+        n = n0 + i
+        own = sw[n - 1] if 0 < n <= len(sw) else None
+        row = {"slot": k, "swab": n, "swab_xy": [own["x"], own["y"]] if own else None, "problem": None}
+        if not own:
+            row["problem"] = f"swab {n} has no saved position"
+            bad.append(f"Swab {n} has no saved X Y (Setup, Positions & heights).")
         try:
             sc_ = _slot_scrub(k)
+            if h["glass"]["z"] is not None:
+                sc_["start"] = {**sc_["start"], "z": h["glass"]["z"], "ref": None}
+            row["start_xy"] = [sc_["start"]["x"], sc_["start"]["y"]]
+            row["turn_deg"] = sc_.get("rotation_deg")
+            jobs.append((f"slide {k}", sc_))
         except HTTPException as exc:
-            raise HTTPException(exc.status_code, f"Slide {k}: {exc.detail}") from exc
-        sc_["start"] = {**sc_["start"], "z": z}
-        slides.append((f"slide {k}", sc_))
+            row["problem"] = str(exc.detail)
+            bad.append(f"Slide {k}: {exc.detail}")
+        rows.append(row)
+    lc = hub.cal.load_cell
+    return {"ready": not bad, "problems": bad, "checks": checks, "heights": h, "slides": rows,
+            "load_cell": {"x": lc.get("x"), "y": lc.get("y"), "set": bool(lc.get("xy_set"))},
+            "bin": [a["bin"]["x"], a["bin"]["y"]] if a.get("bin") else None,
+            "next_swab": _run_next_swab(), "_jobs": jobs}
+
+
+def _run_slots_arg(v) -> list[int]:
+    if isinstance(v, str):
+        v = [x for x in v.split(",") if x.strip()]
+    return [int(x) for x in (v or [])]
+
+
+@app.get("/api/run/preview")
+def run_preview(slots: str = "", swab: int | None = None) -> dict:
+    b = _run_build(_run_slots_arg(slots), int(swab or _run_next_swab()))
+    b.pop("_jobs")
+    return b
+
+
+@app.post("/api/run/lc-above")
+def run_lc_above(payload: dict | None = None) -> dict:
+    """Go above the load cell at the safe height: Z only rises, then X Y. For
+    checking by eye that the tip is centred on the cell."""
+    hub.require_idle()
+    lc = hub.cal.load_cell
+    if not lc.get("xy_set"):
+        raise HTTPException(400, "The load cell X Y is not saved yet.")
+    p = hub.printer.position()
+    if not all(a in p.homed for a in "xyz"):
+        raise HTTPException(400, "Home X and Y and restore Z first: the head must be able to rise before it moves.")
+    safe = _run_heights()["safe"]["z"] or _auto_settings().get("safe_z")
+    if safe is None:
+        raise HTTPException(400, "Set the safe travel height first.")
+    if p.z < float(safe):
+        hub.printer.move(z=float(safe), speed_mm_s=min(float(hub.machine.speeds.get("z_lift", 10.0)), 10.0))
+    hub.printer.move(x=float(lc["x"]), y=float(lc["y"]), speed_mm_s=30.0)
+    return position()
+
+
+@app.post("/api/run/routine")
+def run_routine(payload: dict) -> dict:
+    """Start, on Routine 2's proven sequence (demo 2): the swab is already in
+    the jaws; for every chosen slide, in order: check Z on the load cell (Z is
+    NOT changed, the drift is reported), scribe the slide on its confirmed
+    position, swab into the bin, grip the next swab at its saved X Y and the
+    one fixed pickup height. Park at safe Z at the end. Heights come only from
+    Routine 2's offsets. Everything is checked before anything moves."""
+    hub.require_idle()
+    hub.stop_sampler()
+    slots = _run_slots_arg(payload.get("slots"))
+    n0 = int(payload.get("swab") or _run_next_swab())
+    b = _run_build(slots, n0)
+    if not b["ready"]:
+        raise HTTPException(400, " ".join(b["problems"]))
     _loadcell_alive()
-    safe = float(safe_v)
+    h = b["heights"]
+    safe = float(h["safe"]["z"])
+    a = dict(_auto_settings())
+    a["pickup"] = {**(a.get("pickup") or {"x": 0.0, "y": 0.0}), "z": h["pickup"]["z"]}
+    a["bin"] = {**a["bin"], "z": h["bin"]["z"]}
+    a["safe_z"] = safe
+    a["swabs"] = [({"x": w["x"], "y": w["y"]} if w else None) for w in (a.get("swabs") or [])]   # one grip Z for all
     lc, zc, sp = hub.cal.load_cell, hub.machine.zcal, hub.machine.speeds
+    jobs = b["_jobs"]
     hub.routine2.zlog = []
 
     def check_fn(stop):
         r = zhomemod.check(hub.printer, hub.loadcell, lc, zc, sp, _zhome_settings(), safe, stop)
         _patch_calibration({"zhome": {"last_check": r}})
         n = len(hub.routine2.zlog)
-        hub.routine2.zlog.append({"slide": slides[n][0] if n < len(slides) else "", "swab": None,
+        hub.routine2.zlog.append({"slide": jobs[n][0] if n < len(jobs) else "", "swab": None,
                                   "contact_moved_mm": round(float(r["drift_mm"]), 2), "force_n": r["force_n"]})
         return r
 
     try:
-        hub.thread = hub.routine2.start_many(_auto_settings(), slides, hub.guard.ref, hub.guard.floor,
-                                             check_fn, lambda: zhomemod.park(hub.printer, safe), n0 - 1,
-                                             _routine2_extra(), action="routine3x3")
+        hub.thread = hub.routine2.start_many(a, jobs, None, hub.guard.floor, check_fn,
+                                             lambda: zhomemod.park(hub.printer, safe), n0 - 1,
+                                             None, action="routine3x3")
     except (routinemod.RoutineError, scrubmod.ScrubError) as exc:
         raise HTTPException(400, str(exc)) from exc
     _patch_calibration({"run": {**(hub.cal.raw.get("run") or {}), "next_swab": min(automod.SWAB_COUNT, n0 + len(slots))}})

@@ -6,7 +6,7 @@
 <title>PAPA — System validation</title>
 <link rel="icon" href="/static/papa-logo.png">
 <link rel="stylesheet" href="/static/papa.css">
-<style>.layout.norail{grid-template-columns:1fr}.layout.norail>aside.side{display:none}nav.steps{display:flex;gap:8px;flex-wrap:wrap}nav.steps button{min-height:40px;padding:0 18px;font-size:13px}nav.steps button[aria-current=true]{background:var(--ink);color:var(--bg)}nav.steps button b{margin-right:6px}nav.subm{margin:-4px 0 14px!important;gap:22px!important}nav.subm .mode{font-size:11px!important}label.rgInl{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink)}#modeRun label.rgInl{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink)}#modeRun label.rgInl input{width:90px}#ruSetup>summary::-webkit-details-marker{display:none}.rgSl{margin:10px 0}.rgSl>div{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:4px}.rgSl input[type=number]{width:72px;text-align:right;padding:2px 4px}.rgSl input[type=range]{width:100%;accent-color:#3f9f4f}.rgLegend span{display:inline-flex;align-items:center;gap:5px}.rgLegend i{display:inline-block;width:18px}#rgCard label{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:12.5px;color:var(--ink)}#rgCard label input[type=number]{width:70px;padding:4px 6px}</style>
+<style>.rnRow{display:grid;grid-template-columns:26px 1fr auto;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.rnSub{font-size:12.5px;margin-top:2px}.rnMark{font-size:18px;text-align:center}nav.steps button i{font-style:normal;margin-left:6px}button[disabled].gold{opacity:.35}.layout.norail{grid-template-columns:1fr}.layout.norail>aside.side{display:none}nav.steps{display:flex;gap:8px;flex-wrap:wrap}nav.steps button{min-height:40px;padding:0 18px;font-size:13px}nav.steps button[aria-current=true]{background:var(--ink);color:var(--bg)}nav.steps button b{margin-right:6px}nav.subm{margin:-4px 0 14px!important;gap:22px!important}nav.subm .mode{font-size:11px!important}label.rgInl{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink)}#modeRun label.rgInl{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink)}#modeRun label.rgInl input{width:90px}#ruSetup>summary::-webkit-details-marker{display:none}.rgSl{margin:10px 0}.rgSl>div{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:4px}.rgSl input[type=number]{width:72px;text-align:right;padding:2px 4px}.rgSl input[type=range]{width:100%;accent-color:#3f9f4f}.rgLegend span{display:inline-flex;align-items:center;gap:5px}.rgLegend i{display:inline-block;width:18px}#rgCard label{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:12.5px;color:var(--ink)}#rgCard label input[type=number]{width:70px;padding:4px 6px}</style>
 </head>
 <body>
 <div class="bg"></div>
@@ -315,31 +315,42 @@
   <!-- ============ RUN: everything in one place ============ -->
   <div id="modeRun" class="stack" hidden>
     <nav class="steps" id="rnSteps">
-      <button data-rnstep="1"><b>1</b> Pattern</button>
-      <button data-rnstep="2"><b>2</b> Slides</button>
-      <button data-rnstep="3"><b>3</b> Run</button>
+      <button data-rnstep="1"><b>1</b> Machine <i data-rnok="1"></i></button>
+      <button data-rnstep="2"><b>2</b> Pattern <i data-rnok="2"></i></button>
+      <button data-rnstep="3"><b>3</b> Slides <i data-rnok="3"></i></button>
+      <button data-rnstep="4"><b>4</b> Check <i data-rnok="4"></i></button>
+      <button data-rnstep="5"><b>5</b> Run</button>
     </nav>
 
-    <div class="card rnStep" data-rnpanel="1" style="padding:16px;display:grid;gap:12px">
-      <span class="label" style="margin:0">1 · Pattern</span>
+    <div class="card rnStep" data-rnpanel="1" style="padding:16px;display:grid;gap:14px">
+      <span class="label" style="margin:0">1 · Machine ready</span>
+      <div class="rnRow"><span class="rnMark" id="rnM1a"></span><div><b>Home X and Y</b><div class="muted rnSub">Z rises to 150 mm first. If Z is not known (after an E-STOP or a restart) it refuses: press Restore Z first, or raise the head by hand.</div></div><button id="rnHome">Home X Y</button></div>
+      <div class="rnRow"><span class="rnMark" id="rnM1b"></span><div><b>Restore Z</b><div class="muted rnSub">Puts back the Z the head was parked at. Skip if Z is already known.</div></div><button id="rnRestore">Restore Z</button></div>
+      <div class="rnRow"><span class="rnMark" id="rnM1c"></span><div><b>Load cell position</b> <span class="mono" id="rnLcXY"></span><div class="muted rnSub">Goes above the cell at the safe height. Look: is the tip centred on it? If not, fix it in Setup → Load cell &amp; Z before going on.</div></div><button id="rnLcAbove">Go above the load cell</button></div>
+      <div class="rnRow"><span class="rnMark" id="rnM1d"></span><div><b>Home Z on the load cell</b> <span class="mono" id="rnZh"></span><div class="muted rnSub">Routine 2's Z home. <label style="display:inline-flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0;font-size:12.5px;color:var(--ink)"><input type="checkbox" id="rnSwabIn1"> a swab is in the jaws</label></div></div><button class="primary" id="rnZhome">Home Z on load cell</button></div>
+      <div><button class="gold" data-rngo="2" id="rnNext1">Next: pattern →</button></div>
+    </div>
+
+    <div class="card rnStep" data-rnpanel="2" hidden style="padding:16px;display:grid;gap:12px">
+      <span class="label" style="margin:0">2 · Pattern</span>
       <p class="note" style="margin:0">Open the sketcher: upload a photo of the slide, click its 4 corners, draw the bridges, then <b>Save as the Run pattern</b>. Every slide gets this pattern.</p>
       <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
         <a class="btn primary" href="/static/bridge_sketcher.html?for=run" style="display:inline-flex;align-items:center">Open the sketcher</a>
         <span class="mono" id="rnPat" style="font-size:13px"></span>
       </div>
-      <div><button class="gold" data-rngo="2">Next: slides →</button></div>
+      <div class="row" style="gap:8px"><button data-rngo="1">← Back</button><button class="gold" data-rngo="3" id="rnNext2">Next: slides →</button></div>
     </div>
 
-    <div class="rnStep" data-rnpanel="2" hidden>
+    <div class="rnStep" data-rnpanel="3" hidden>
     <div class="card" style="padding:16px;display:grid;gap:12px">
-      <span class="label" style="margin:0">2 · Slides · find, correct, confirm</span>
+      <span class="label" style="margin:0">3 · Slides · find, correct, confirm</span>
       <div style="display:grid;gap:8px">
         <b style="font-size:15px">Take a photo and find the arrays</b>
         <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><button class="primary" id="smFind">Take photo &amp; find arrays</button><button id="smRecentre" title="When every array is off by the same amount, the camera moved: shift the camera mapping back">Camera moved? Re-centre from these arrays</button><span class="mono" id="smFindMsg" style="font-size:12.5px"></span></div>
         <div id="smGrid" style="display:grid;grid-template-columns:repeat(3,minmax(0,200px));gap:6px"></div>
         <span class="muted" style="font-size:12px">Laid out as seen from the front. Warning when an array is turned more than 2° or shifted more than 1 mm from its slot point.</span>
       </div>
-      <p class="note" style="margin:0">Then check each slide below: drag to correct if needed and press <b>Confirm</b>. Only confirmed slides can run.</p>
+      <div id="rnNav" style="display:grid;gap:8px"></div>
     </div>
       <div class="card" id="rgCard" style="padding:14px;margin:12px 0">
         <div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
@@ -426,18 +437,36 @@
         </div>
       </div>
 
-      <div><button class="gold" data-rngo="3">Next: run →</button></div>
+      <div class="row" style="gap:8px"><button data-rngo="2">← Back</button><button class="gold" data-rngo="4" id="rnNext3">Next: check →</button></div>
     </div>
 
-    <div class="card rnStep" data-rnpanel="3" hidden style="padding:16px;display:grid;gap:14px">
-      <span class="label" style="margin:0">3 · Run</span>
-      <p class="note" style="margin:0">Routine 2's sequence (demo 2). Before Start: <b>Z homed on the load cell</b> (Setup → Autonomous: Start up) and <b>a swab already in the jaws</b>. For each slide: check Z on the load cell (Z is not changed, the drift is shown) → scribe → swab into the bin → grip the next swab. Parks at the safe height at the end. Keep a hand near E-STOP.</p>
-      <div><span style="font-size:13px">Slides to scribe</span><div id="rnSlots" style="display:grid;grid-template-columns:repeat(3,minmax(0,150px));gap:6px;margin-top:6px"></div></div>
+    <div class="card rnStep" data-rnpanel="4" hidden style="padding:16px;display:grid;gap:14px">
+      <span class="label" style="margin:0">4 · Check before start</span>
+      <div><b style="font-size:14px">Heights</b> <span class="muted" style="font-size:12.5px">mm above the load-cell contact (Routine 2). Saved as you type. The Run uses only these.</span>
+        <div class="row" style="gap:10px;margin-top:6px;flex-wrap:wrap;align-items:flex-end">
+          <label>Glass<input type="number" step="0.01" data-rnh="slide_mm"></label>
+          <label>Swab pickup<input type="number" step="0.01" data-rnh="pickup_mm"></label>
+          <label>Bin<input type="number" step="0.01" data-rnh="bin_mm"></label>
+          <label>Safe travel<input type="number" step="0.5" data-rnh="safe_mm"></label>
+        </div>
+        <div class="mono" id="rnHabs" style="font-size:12.5px;margin-top:6px"></div>
+      </div>
       <div class="row" style="gap:12px;align-items:center;flex-wrap:wrap">
-        <label class="rgInl">next swab to pick up <input type="number" id="rnSwab" min="1" max="24" step="1" style="width:70px"></label>
+        <label class="rgInl">first swab to pick up <input type="number" id="rnSwab" min="1" max="24" step="1" style="width:70px"></label>
         <span class="muted" id="rnSwabNote" style="font-size:12.5px"></span>
       </div>
+      <div><b style="font-size:14px">The plan</b><div class="mono" id="rnPlan" style="font-size:12.5px;line-height:1.7;margin-top:6px"></div></div>
+      <div id="rnProb" class="mono" style="font-size:13px;color:#ff6b6b;line-height:1.6"></div>
+      <label style="display:inline-flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:13.5px;color:var(--ink)"><input type="checkbox" id="rnSwabIn"> A swab is in the jaws now (the Z check uses it; the next swabs come from the rack)</label>
+      <div class="row" style="gap:8px"><button data-rngo="3">← Back</button><button class="gold" data-rngo="5" id="rnNext4">Next: run →</button></div>
+    </div>
+
+    <div class="card rnStep" data-rnpanel="5" hidden style="padding:16px;display:grid;gap:14px">
+      <span class="label" style="margin:0">5 · Run</span>
+      <p class="note" style="margin:0" id="rnSummary"></p>
+      <p class="note" style="margin:0">For each slide: check Z on the load cell (Z is not changed) → scribe → swab into the bin → grip the next swab. Parks at the safe height at the end. Keep a hand near E-STOP.</p>
       <div class="row" style="gap:10px;flex-wrap:wrap">
+        <button data-rngo="4">← Back</button>
         <button class="gold" id="rnStart">Start</button>
         <button class="danger" id="rnStop">Stop</button>
       </div>
@@ -3048,45 +3077,102 @@ $('#smRun').onclick=()=>{const k=+$('#smSlot').value,n=+$('#smSwab').value;
 $('#smStop').onclick=()=>run('Stop',async()=>{await post('/api/run/stop',{});smPoll()});
 async function smLoad(){try{SM.find=await api('/api/run/find')}catch(e){}smPaint();smPoll()}
 
-// ---- Run tab: 1 pattern, 2 slides, 3 run; status always below
-var RN={step:+LS.get('rnStep',1)||1,st:null,timer:null,pat:null,pick:null};
-function rnShow(n){RN.step=n;LS.set('rnStep',n);
+// ---- Run tab: one path, 1 machine, 2 pattern, 3 slides, 4 check, 5 run; status always below
+var RN={step:+(new URLSearchParams(location.search).get('step'))||+LS.get('rnStep',1)||1,st:null,timer:null,pat:null,pv:null,skip:new Set(JSON.parse(LS.get('rnSkip','[]')||'[]')),adv:false,zh:null};
+const OK='<span style="color:#5ad65a">✓</span>',NO='<span style="color:#888">○</span>';
+function rnFound(){const sl=(SM.find&&SM.find.slots)||[];return sl.filter(q=>q.found).map(q=>q.slot).sort((a,b)=>a-b)}
+function rnStatusOf(k){const s=typeof rgSlot==='function'&&rgSlot(k);return s?s.status:null}
+function rnIsConf(k){return ['confirmed','pushed'].includes(rnStatusOf(k))}
+function rnChosen(){return rnFound().filter(k=>rnIsConf(k)&&!RN.skip.has(k))}
+function rnOk(n){const pv=RN.pv,c=pv&&pv.checks||{};
+  if(n===1)return !!(c.xy_homed&&c.z_on_cell&&c.load_cell_xy);
+  if(n===2)return !!(RN.pat&&RN.pat.area&&RN.pat.area.w);
+  if(n===3){const f=rnFound();return f.length>0&&f.every(k=>rnIsConf(k)||RN.skip.has(k))&&rnChosen().length>0}
+  if(n===4)return !!(pv&&pv.ready&&$('#rnSwabIn').checked);
+  return false}
+function rnShow(n){for(let k=1;k<n;k++)if(!rnOk(k)){n=k;break}
+  RN.step=n;LS.set('rnStep',n);
   document.querySelectorAll('[data-rnpanel]').forEach(e=>e.hidden=+e.dataset.rnpanel!==n);
-  document.querySelectorAll('[data-rnstep]').forEach(b=>b.setAttribute('aria-current',+b.dataset.rnstep===n));
-  if(n===2&&typeof rgLoad==='function')rgLoad(true);if(n===3)rnPaintSlots()}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-rnstep],[data-rngo]');if(!b)return;rnShow(+(b.dataset.rnstep||b.dataset.rngo))});
-function rnConfirmed(){const a=typeof RG!=='undefined'&&RG.info;return a?a.slots.filter(x=>['confirmed','pushed'].includes(x.status)).map(x=>x.slot):[]}
-function rnPaintSlots(){const a=typeof RG!=='undefined'&&RG.info,ok=rnConfirmed();
-  if(RN.pick===null)RN.pick=ok.slice();RN.pick=RN.pick.filter(k=>ok.includes(k));
-  const L=[7,8,9,4,5,6,1,2,3].map(k=>{const sl=a&&a.slots.find(x=>x.slot===k);return {k,ok:ok.includes(k),st:sl?sl.status:'—'}});
-  const lay=(typeof gsLayout==='function'&&RU&&RU.setup&&RU.setup.slots)?gsLayout([1,2,3,4,5,6,7,8,9].map(k=>{const q=(RU.setup.slots.points||[]).find(x=>x.slot===k);return {slot:k,xy:q?q.xy:[0,0]}})):L.map(x=>x.k);
-  $('#rnSlots').innerHTML=lay.map(k=>{const x=L.find(y=>y.k===k)||{k,ok:false,st:'—'},on=RN.pick.includes(k);
-    return `<label style="display:flex;gap:8px;align-items:center;padding:8px;border:1px solid var(--line);opacity:${x.ok?1:.45};text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink)"><input type="checkbox" data-rnslot="${k}" ${on?'checked':''} ${x.ok?'':'disabled'}><b style="font-size:16px">${k}</b><span class="muted" style="font-size:11.5px">${x.ok?'confirmed':esc(x.st||'')}</span></label>`}).join('');
-  const n=RN.pick.length,s0=+$('#rnSwab').value||1;
-  $('#rnSwabNote').textContent=n?`picks up swabs ${s0}–${s0+n-1} after each slide`+(s0+n-1>24?' · not enough swabs in the rack':''):(ok.length?'tick the slides to scribe':'no confirmed slide yet: step 2')}
-document.addEventListener('change',e=>{const c=e.target.closest('[data-rnslot]');if(!c)return;const k=+c.dataset.rnslot;RN.pick=c.checked?[...new Set([...RN.pick,k])].sort((a,b)=>a-b):RN.pick.filter(x=>x!==k);rnPaintSlots()});
-$('#rnSwab').oninput=rnPaintSlots;
+  if(n===3)rgLoad(true);if(n>=4)rnPreview();rnPaintSteps()}
+function rnPaintSteps(){
+  document.querySelectorAll('[data-rnstep]').forEach(b=>{const k=+b.dataset.rnstep;b.setAttribute('aria-current',k===RN.step);
+    let reach=true;for(let j=1;j<k;j++)if(!rnOk(j))reach=false;b.disabled=!reach});
+  document.querySelectorAll('[data-rnok]').forEach(e=>{const k=+e.dataset.rnok;e.innerHTML=rnOk(k)?'✓':''});
+  for(const k of [1,2,3,4]){const b=$('#rnNext'+k);if(b)b.disabled=!rnOk(k)}
+  const c=(RN.pv&&RN.pv.checks)||{};
+  $('#rnM1a').innerHTML=c.xy_homed?OK:NO;$('#rnM1b').innerHTML=c.z_known?OK:NO;$('#rnM1c').innerHTML=c.load_cell_xy?OK:NO;$('#rnM1d').innerHTML=c.z_on_cell?OK:NO;
+  const lc=RN.pv&&RN.pv.load_cell;$('#rnLcXY').textContent=lc&&lc.set?`X ${fmt(lc.x,2)} · Y ${fmt(lc.y,2)}`:'not saved';
+  $('#rnZh').textContent=RN.zh?`contact ${fmt(RN.zh.force_n,2)} N, Z ${fmt(RN.zh.ref_z,2)} at the contact`:'';
+  $('#rnZhome').disabled=!$('#rnSwabIn1').checked||!(c.xy_homed&&c.z_known);
+  rnPaintNav();rnPaintCheck()}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-rnstep],[data-rngo]');if(!b||b.disabled)return;rnShow(+(b.dataset.rnstep||b.dataset.rngo))});
+$('#rnSwabIn1').onchange=rnPaintSteps;$('#rnSwabIn').onchange=rnPaintSteps;
+function rnErr(m){$('#rnErr').textContent=m?'⚠ '+m:''}
+async function rnStep1(label,fn){rnErr('');await run(label,async()=>{try{await fn()}catch(e){rnErr(label+': '+(e.message||e));throw e}});await rnPreview()}
+$('#rnHome').onclick=()=>rnStep1('Home X Y',async()=>{setPos(await post('/api/machine/home',{axes:'XY'}))});
+$('#rnRestore').onclick=()=>rnStep1('Restore Z',async()=>{try{const r=await post('/api/machine/restore_z',{});setPos(r)}catch(e){if(!/already set/i.test(String(e.message||e)))throw e}});
+$('#rnLcAbove').onclick=()=>rnStep1('Go above the load cell',async()=>{setPos(await post('/api/run/lc-above',{}))});
+$('#rnZhome').onclick=()=>{if(!confirm('Home Z on the load cell (Routine 2)? The head goes to the cell and steps down onto it with the swab. Keep a hand on E-STOP.'))return;
+  rnStep1('Home Z on the load cell',async()=>{RN.zh=await post('/api/zhome/run');setPos(await post('/api/park'))})};
+// step 3: one slide at a time
+function rnGo(k){RG.sel=k;RG.bsel=null;RG.view=null;RG.t=0;rgLoad(true);rnPaintNav()}
+function rnNextOpen(){const f=rnFound();return f.find(k=>!rnIsConf(k)&&!RN.skip.has(k))}
+function rnPaintNav(){const f=rnFound(),el=$('#rnNav');if(!el)return;
+  if(!f.length){el.innerHTML='<span class="muted" style="font-size:13px">Take the photo first.</span>';return}
+  if(!f.includes(RG.sel))RG.sel=rnNextOpen()||f[0];
+  const i=f.indexOf(RG.sel);
+  el.innerHTML=`<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><button class="sm" data-rnnav="-1" ${i<=0?'disabled':''}>←</button><b style="font-size:16px">Slide ${RG.sel}</b><span class="muted">(${i+1} of ${f.length} found)</span><button class="sm" data-rnnav="1" ${i>=f.length-1?'disabled':''}>→</button>
+    <span style="flex:1"></span><button class="sm" id="rnSkipBtn">${RN.skip.has(RG.sel)?'Un-skip':'Skip this slide'}</button></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${f.map(k=>`<button class="sm" data-rngoto="${k}" style="${k===RG.sel?'outline:2px solid var(--ink)':''}">${k} ${rnIsConf(k)&&!RN.skip.has(k)?'✓':RN.skip.has(k)?'skip':'…'}</button>`).join('')}</div>
+    <span class="muted" style="font-size:12.5px">Drag in the view below to correct, then <b>Confirm</b>: it moves to the next slide by itself.</span>`;
+  $('#rnSkipBtn').onclick=()=>{const k=RG.sel;if(RN.skip.has(k))RN.skip.delete(k);else RN.skip.add(k);LS.set('rnSkip',JSON.stringify([...RN.skip]));if(RN.skip.has(k)){const n=rnNextOpen();if(n)rnGo(n)}rnPaintSteps()}}
+document.addEventListener('click',e=>{const a=e.target.closest('[data-rnnav]'),b=e.target.closest('[data-rngoto]');
+  if(a){const f=rnFound(),i=f.indexOf(RG.sel)+(+a.dataset.rnnav);if(f[i])rnGo(f[i])}else if(b)rnGo(+b.dataset.rngoto)});
+document.getElementById('rgConf').addEventListener('click',()=>{RN.adv=RG.sel});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-smslot]');if(b&&S.mode==='run')rnGo(+b.dataset.smslot)});
+// step 4: heights (saved as typed), swab, the plan
+let rnHT=null;
+document.addEventListener('input',e=>{const h=e.target.closest('[data-rnh]');if(!h)return;clearTimeout(rnHT);
+  rnHT=setTimeout(async()=>{const v=parseFloat(h.value);if(!Number.isFinite(v))return;
+    try{await post('/api/zhome/heights',{[h.dataset.rnh]:v});h.style.borderColor='#5ad65a';await rnPreview()}catch(err){h.style.borderColor='#ff6b6b';rnErr('Height not saved: '+(err.message||err))}},600)});
+$('#rnSwab').oninput=()=>{clearTimeout(rnHT);rnHT=setTimeout(async()=>{const n=+$('#rnSwab').value;if(n>=1&&n<=24){try{await post('/api/run/next-swab',{swab:n})}catch(e){}}rnPreview()},500)};
+async function rnPreview(){try{RN.pv=await api('/api/run/preview?slots='+rnChosen().join(',')+'&swab='+(+$('#rnSwab').value||''))}catch(e){}
+  rnPaintSteps()}
+function rnPaintCheck(){const pv=RN.pv;if(!pv)return;const h=pv.heights||{};
+  const map={glass:'slide_mm',pickup:'pickup_mm',bin:'bin_mm',safe:'safe_mm'};
+  for(const [k,n] of Object.entries(map)){const el=document.querySelector(`[data-rnh="${n}"]`);if(el&&document.activeElement!==el&&h[k])el.value=h[k].offset_mm??''}
+  $('#rnHabs').innerHTML=Object.entries(h).map(([k,v])=>`${k}: Z ${v.z==null?'—':fmt(v.z,2)}`+(v.panel_z!=null&&v.z!=null&&Math.abs(v.panel_z-v.z)>0.2?` <span style="color:#e0a030">(Heights panel says ${fmt(v.panel_z,2)}: not used)</span>`:'')).join(' · ');
+  if(document.activeElement!==$('#rnSwab'))$('#rnSwab').value=pv.next_swab;
+  const sl=pv.slides||[];
+  $('#rnSwabNote').textContent=sl.length?`the swab already in the jaws does slide ${sl[0].slot}; swabs ${sl[0].swab}–${sl[sl.length-1].swab} are picked up after each slide`:'';
+  $('#rnPlan').innerHTML=sl.length?sl.map((r,i)=>`${i+1}. Z check → scribe <b>slide ${r.slot}</b>${r.start_xy?` (start X ${fmt(r.start_xy[0],2)} Y ${fmt(r.start_xy[1],2)}, turn ${fmt(r.turn_deg||0,2)}°)`:''} → bin${pv.bin?` (X ${fmt(pv.bin[0],2)} Y ${fmt(pv.bin[1],2)})`:''} → grip <b>swab ${r.swab}</b> ${r.swab_xy?`at X ${fmt(r.swab_xy[0],2)} Y ${fmt(r.swab_xy[1],2)} Z ${h.pickup&&h.pickup.z!=null?fmt(h.pickup.z,2):'—'}`:'<span style="color:#ff6b6b">no saved position</span>'}`).join('<br>')
+    +`<br>Load cell at X ${fmt(pv.load_cell.x,2)} Y ${fmt(pv.load_cell.y,2)} · park at Z ${h.safe&&h.safe.z!=null?fmt(h.safe.z,2):'—'}`:'No slide chosen (step 3).';
+  $('#rnProb').innerHTML=(pv.problems||[]).map(m=>'✗ '+esc(m)).join('<br>');
+  $('#rnSummary').innerHTML=sl.length?`Slides ${sl.map(r=>r.slot).join(', ')} · swabs ${sl[0].swab}–${sl[sl.length-1].swab}`:'';
+  $('#rnStart').disabled=!(pv.ready&&$('#rnSwabIn').checked)||!!(RN.st&&RN.st.busy)}
 async function rnLoad(){try{const j=await api('/api/scrub');const st=j.settings||j;const a=st.area||{},b=(st.bridges||[]).length;
-    RN.pat=st;$('#rnPat').textContent=a.w?`Pattern: ${fmt(a.w,2)} × ${fmt(a.h,2)} mm · ${b} bridge${b===1?'':'s'}`:'No pattern saved yet';}catch(e){}
-  await rnPoll();if(document.activeElement!==$('#rnSwab')&&RN.st)$('#rnSwab').value=RN.st.next_swab;rnShow(RN.step)}
+    RN.pat=st;$('#rnPat').textContent=a.w?`Pattern: ${fmt(a.w,2)} × ${fmt(a.h,2)} mm · ${b} bridge${b===1?'':'s'} · scribing starts bottom-left, rows go up`:'No pattern saved yet';}catch(e){}
+  await rnPoll();await rnPreview();rnShow(RN.step)}
 function rnPaint(){const j=RN.st;if(!j)return;const st=j.status;
   $('#rnZnow').textContent=S.pos?`Z now ${fmt(S.pos[2],2)}`:'';
   const zl=j.zlog||[],lz=j.last_zcal;
-  $('#rnZ').innerHTML=(zl.length?zl:[]).map(z=>`${esc(z.slide)}: Z check drift ${z.contact_moved_mm>=0?'+':''}${fmt(z.contact_moved_mm,2)} mm, ${fmt(z.force_n,2)} N`).join('<br>')
-    ||(lz?`Last Z check: drift ${lz.contact_moved_mm>=0?'+':''}${fmt(lz.contact_moved_mm,2)} mm, ${fmt(lz.force_n,2)} N`:'No Z check yet. Home Z on the load cell first: Setup → Autonomous (routine 2) → Start up.');
-  if(!st){$('#rnLog').innerHTML='';$('#rnErr').textContent='';return}
+  $('#rnZ').innerHTML=zl.map(z=>`${esc(z.slide)}: Z check drift ${z.contact_moved_mm>=0?'+':''}${fmt(z.contact_moved_mm,2)} mm, ${fmt(z.force_n,2)} N`).join('<br>')
+    ||(lz?`Last Z check: drift ${lz.contact_moved_mm>=0?'+':''}${fmt(lz.contact_moved_mm,2)} mm, ${fmt(lz.force_n,2)} N`:'');
+  if(!st){$('#rnLog').innerHTML='';return}
   const steps=st.steps||[],done=steps.filter(x=>x.state==='done').length,cur=steps.find(x=>x.state==='running'),bad=steps.find(x=>x.state==='failed');
-  $('#rnErr').textContent=st.error?'⚠ '+st.error+(bad?`  (at: ${bad.name})`:''):'';
+  if(st.error)rnErr(st.error+(bad?`  (at: ${bad.name})`:''));
   $('#rnLog').innerHTML=(j.busy&&cur?`<b style="color:#3cc8e6">▶ ${esc(cur.name)}</b> · ${done}/${steps.length} steps<br>`:st.finished?`<b style="color:#5ad65a">Done: ${done}/${steps.length} steps.</b><br>`:'')
-    +steps.map(x=>`<span style="color:${x.state==='done'?'#5ad65a':x.state==='running'?'#3cc8e6':x.state==='failed'?'#ff6b6b':'#888'}">${x.state==='done'?'✓':x.state==='running'?'▶':x.state==='failed'?'✗':'·'} ${esc(x.name)}</span>`).join('<br>');
-  $('#rnStart').disabled=!!j.busy}
+    +steps.map(x=>`<span style="color:${x.state==='done'?'#5ad65a':x.state==='running'?'#3cc8e6':x.state==='failed'?'#ff6b6b':'#888'}">${x.state==='done'?'✓':x.state==='running'?'▶':x.state==='failed'?'✗':'·'} ${esc(x.name)}</span>`).join('<br>')}
 async function rnPoll(){try{RN.st=await api('/api/run/routine');rnPaint();lcxPaint()}catch(e){}
   clearTimeout(RN.timer);if((S.mode==='run'||S.mode==='lc')&&RN.st&&RN.st.busy)RN.timer=setTimeout(rnPoll,700)}
-$('#rnStart').onclick=()=>{const k=RN.pick||[],s0=+$('#rnSwab').value;if(!k.length){$('#rnErr').textContent='⚠ Tick at least one confirmed slide.';return}
-  if(!confirm(`Scribe slide${k.length>1?'s':''} ${k.join(', ')} with swab${k.length>1?'s':''} ${s0}${k.length>1?'–'+(s0+k.length-1):''}?\n\nIs a swab in the jaws and Z homed on the load cell?\n\nFor each slide: check Z on the load cell (Z unchanged), scribe, swab into the bin, grip the next swab. Parks at the safe height at the end.\n\nKeep a hand near E-STOP.`))return;
-  run('Run started',async()=>{$('#rnErr').textContent='';try{RN.st={...(RN.st||{}),...await post('/api/run/routine',{slots:k,swab:s0})}}catch(e){$('#rnErr').textContent='⚠ Not started: '+(e.message||e);throw e}rnPaint();rnPoll()})};
+$('#rnStart').onclick=()=>{const k=rnChosen(),s0=+$('#rnSwab').value;
+  if(!confirm(`Scribe slide${k.length>1?'s':''} ${k.join(', ')}?\n\nThe swab in the jaws is used for the first Z check; swabs ${s0}–${s0+k.length-1} are picked up after each slide.\n\nKeep a hand near E-STOP.`))return;
+  rnErr('');run('Run started',async()=>{try{RN.st={...(RN.st||{}),...await post('/api/run/routine',{slots:k,swab:s0})}}catch(e){rnErr('Not started: '+(e.message||e));throw e}rnPaint();rnPoll()})};
 $('#rnStop').onclick=()=>run('Stopped',async()=>{await post('/api/run/stop',{});setTimeout(rnPoll,400)});
-{const _pr=paint;paint=function(){_pr();if(S.mode==='run'){$('#rnZnow').textContent=S.pos?`Z now ${fmt(S.pos[2],2)}`:'';if(RN.step===3&&typeof RG!=='undefined'&&RG.info)rnPaintSlots()}}}
+{const _pr=paint;paint=function(){_pr();if(S.mode==='run'){$('#rnZnow').textContent=S.pos?`Z now ${fmt(S.pos[2],2)}`:'';
+  if(RN.adv&&rnIsConf(RN.adv)){RN.adv=false;const n=rnNextOpen();if(n)rnGo(n)}
+  if(RN.step===3)rnPaintSteps()}}}
+setInterval(()=>{if(S.mode==='run'&&!S.busy&&RN.step!==3)rnPreview()},5000);
 
 // ---- Setup · Load cell & Z
 function lcxPaint(){const l=(S.cal&&S.cal.load_cell)||{};

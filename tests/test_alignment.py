@@ -14,6 +14,12 @@ from papa.sim.arrays import SimArray, render
 from papa.sim.mocks import MockMoonraker
 from papa.vision import correction as corr
 
+@pytest.fixture(autouse=True)
+def _rows_from_top(monkeypatch):
+    """These tests pin the top-left-first raster; the bottom-left one has its own test."""
+    from papa.ops import scrub as _sc
+    monkeypatch.setitem(_sc.DEFAULTS, "rows_from", "top")
+
 AXES = {"local_x": "+X", "local_y": "-Y"}
 
 

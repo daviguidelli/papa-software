@@ -1,7 +1,14 @@
+import pytest
 import time
 
 from papa.ops import scrub as sc
 from tests.test_validate import api  # noqa: F401
+
+@pytest.fixture(autouse=True)
+def _rows_from_top(monkeypatch):
+    """These tests pin the top-left-first raster; the bottom-left one has its own test."""
+    from papa.ops import scrub as _sc
+    monkeypatch.setitem(_sc.DEFAULTS, "rows_from", "top")
 
 
 def _st(**kw):
@@ -107,3 +114,12 @@ def test_last_z_is_saved_after_every_z_move(tmp_path):
     assert Guard(tmp_path / "f.json").last_z == 60.0
     p.move_relative(dz=2.5)
     assert Guard(tmp_path / "f.json").last_z == 62.5
+
+
+def test_default_plan_starts_bottom_left_and_rows_go_up():
+    from papa.ops import scrub as sc
+    st = {**sc.DEFAULTS, "rows_from": "bottom", "area": {"w": 10.0, "h": 6.0}, "swab_mm": 1.0, "bridges": []}
+    p = sc.plan(st)
+    assert p["start"] == [0.0, 6.0]                      # the sketch's bottom-left (its y runs down)
+    ys = [s["y0"] for s in p["segments"] if s["kind"] == "scrub"]
+    assert ys == sorted(ys, reverse=True) and ys[-1] == 0.0

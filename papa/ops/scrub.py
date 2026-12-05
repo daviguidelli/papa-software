@@ -32,9 +32,12 @@ DEFAULTS: dict[str, Any] = {
     "lift_mm": 3.0,           # travel Z = contact Z + this
     "start": None,            # {"x","y","z","ref"} captured by jogging
     "rotation_deg": 0.0,      # pattern turned about the start, + from +X toward +Y
+    "rows_from": "bottom",    # first row: "bottom" (bottom-left corner of the sketch, rows go up) or "top"
     "area": {"w": 25.0, "h": 25.0},
     "bridges": [],            # [{"id","cx","cy","l","w"}] l along x, w along y
 }
+
+ROWS_FROM = ("bottom", "top")
 
 RANGES = {
     "swab_mm": (0.1, 10.0), "margin_mm": (0.0, 5.0), "pitch_frac": (0.2, 1.0),
@@ -129,6 +132,8 @@ def plan(settings: dict[str, Any]) -> dict[str, Any]:
     if rows % 2 == 0:
         rows += 1
     ys = [h * i / (rows - 1) for i in range(rows)] if rows > 1 else [0.0]
+    if str(st.get("rows_from") or "bottom") == "bottom":     # the sketch's y runs down: bottom row is y = h
+        ys = ys[::-1]
 
     segs: list[dict] = []
     cur: tuple[float, float] | None = None
@@ -181,7 +186,8 @@ def plan(settings: dict[str, Any]) -> dict[str, Any]:
         "est_s": round(time_s, 1),
         "uncovered_pct": round(100.0 * float(missed.sum()) / max(1, int(want.sum())), 2),
         "uncovered_mask": mask,
-        "start": [0.0, 0.0], "end": [segs[-1]["x1"], segs[-1]["y1"]] if segs else [0.0, 0.0],
+        "start": [segs[0]["x0"], segs[0]["y0"]] if segs else [0.0, 0.0],
+        "end": [segs[-1]["x1"], segs[-1]["y1"]] if segs else [0.0, 0.0],
     }
 
 
@@ -208,7 +214,7 @@ def to_gcode(settings: dict[str, Any], axes: dict[str, str], header: str = "",
         f"; scrub: {p['rows']} rows, {p['hops']} hops, swab {float(st['swab_mm']):g} mm, contact Z {cz:g}",
         "G21", "G90"]
     sz = max(tz, float(safe_z)) if safe_z is not None else tz
-    out += [f"G0 Z{sz:.3f} F{fz:.0f}  ; up to the travel height first", f"G0 {xy(0.0, 0.0)} F{ft:.0f}"]
+    out += [f"G0 Z{sz:.3f} F{fz:.0f}  ; up to the travel height first", f"G0 {xy(*p['start'])} F{ft:.0f}"]
     if sz > tz + 1e-6:
         out.append(f"G1 Z{tz:.3f} F{fz:.0f}")
     out.append(f"G1 Z{cz:.3f} F{fz:.0f}  ; onto the glass: last, right above the start")
@@ -343,13 +349,13 @@ class ScrubRunner:
             z_to(travel, True)                     # rise only: never down before the XY travel
             check()
         self._lifted = True
-        xy(0.0, 0.0, ts)                           # over the start, still high
+        xy(float(p["start"][0]), float(p["start"][1]), ts)    # over the first row's start, still high
         check()
         if travel > tz + 1e-6:
             z_to(tz, True)                         # down to just above the glass, right over the start
             check()
         z_to(cz, False)                            # and onto it: the last move before scrubbing
-        cur_row_y, row = 0.0, 1
+        cur_row_y, row = float(p["start"][1]), 1
         for i, seg in enumerate(p["segments"]):
             check()
             if seg["kind"] == "hop":
@@ -359,7 +365,7 @@ class ScrubRunner:
                 z_to(cz, False)
             else:
                 xy(seg["x1"], seg["y1"], cs)
-            if seg["kind"] == "scrub" and seg["y1"] > cur_row_y + 1e-6:
+            if seg["kind"] == "scrub" and abs(seg["y1"] - cur_row_y) > 1e-6 and i:
                 row += 1
                 cur_row_y = seg["y1"]
             if on_move:
