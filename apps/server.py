@@ -892,6 +892,13 @@ def _patch_calibration(updates: dict) -> None:
             raw[k] = v
     cfgmod.save_calibration(raw)
     hub.reload_calibration()
+    # new camera points were taken on the current photo: it is the tracking reference now
+    if (isinstance(updates.get("detection"), dict) and "camera_to_machine" in updates["detection"]
+            and getattr(hub, "align_scan", None) is not None):
+        try:
+            _cam_save_ref(hub.align_scan["rgb"])
+        except Exception:  # noqa: BLE001
+            pass
 
 
 @app.get("/api/guard")
@@ -2845,6 +2852,120 @@ async def _grab_rgb() -> Any:
     return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
 
 
+# ---------- camera tracking: follow the camera if it has been nudged ----------
+# The camera points are photo px of one camera position. Each new photo is lined up
+# with a reference photo on the bed plate (fixed holes, edges); if the whole view
+# has moved, the camera points move with it, so the mapping keeps holding.
+
+CAM_TRACK_MIN_PX = 3.0       # smaller shifts are noise
+CAM_TRACK_MIN_RESP = 0.25    # below this the match is not trusted: nothing is changed
+
+
+def _cam_ref_file() -> Path:
+    return _master_file().with_name("camera_ref.png")
+
+
+def _cam_small(rgb: Any) -> Any:
+    import cv2
+    import numpy as np
+
+    g = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    return cv2.resize(g, (1014, 760), interpolation=cv2.INTER_AREA)
+
+
+def _cam_save_ref(rgb: Any) -> None:
+    import cv2
+    import numpy as np
+
+    cv2.imwrite(str(_cam_ref_file()), np.clip(_cam_small(rgb), 0, 255).astype(np.uint8))
+
+
+def _cam_shift(rgb: Any) -> tuple[float, float, float] | None:
+    """(dx, dy, confidence) in full photo px from the reference to this photo,
+    measured on the plate (whole frame, windowed), or None without a reference."""
+    import cv2
+    import numpy as np
+
+    f = _cam_ref_file()
+    if not f.exists():
+        return None
+    ref = cv2.imread(str(f), cv2.IMREAD_GRAYSCALE)
+    if ref is None:
+        return None
+    cur = _cam_small(rgb)
+    ref = ref.astype(np.float32)
+    if ref.shape != cur.shape:
+        return None
+    k = rgb.shape[1] / cur.shape[1]
+    win = cv2.createHanningWindow(cur.shape[::-1], cv2.CV_32F)
+    (dx, dy), resp = cv2.phaseCorrelate(ref, cur, win)
+    # the whole view must have moved the same way (a nudge). If the four quarters
+    # disagree, the camera turned or tilted: no shift fixes that, so confidence 0.
+    H, W = cur.shape
+    qs = []
+    for y0, x0 in ((0, 0), (0, W // 2), (H // 2, 0), (H // 2, W // 2)):
+        a, c = ref[y0:y0 + H // 2, x0:x0 + W // 2], cur[y0:y0 + H // 2, x0:x0 + W // 2]
+        (qx, qy), qr = cv2.phaseCorrelate(a, c, cv2.createHanningWindow(a.shape[::-1], cv2.CV_32F))
+        if qr > 0.15:
+            qs.append((qx, qy))
+    if len(qs) >= 3 and max(np.hypot(qx - dx, qy - dy) for qx, qy in qs) > 3.0:
+        resp = 0.0
+    return float(dx) * k, float(dy) * k, float(resp)
+
+
+def _cam_track(rgb: Any) -> dict | None:
+    """Move the camera points with the camera when the whole view has shifted."""
+    import math
+
+    pts = dict(hub.cal.detection.get("camera_to_machine") or {})
+    if not pts.get("points_px"):
+        return None
+    r = _cam_shift(rgb)
+    if r is None:
+        _cam_save_ref(rgb)                  # first photo with camera points: it becomes the reference
+        return {"reference": "saved"}
+    dx, dy, resp = r
+    out = {"dx": round(dx, 1), "dy": round(dy, 1), "confidence": round(resp, 2), "applied": False}
+    if resp < CAM_TRACK_MIN_RESP and math.hypot(dx, dy) >= 15:
+        out["warning"] = ("The camera view has changed (turned, tilted or the plate moved) since the camera "
+                          "was taught: re-teach the camera (Calibrate, Guided set-up).")
+    hub.cam_track_last = {**out, "time": time.strftime("%H:%M:%S")}
+    if math.hypot(dx, dy) >= 15:
+        out["warning"] = (f"The camera view has moved about {math.hypot(dx, dy):.0f} px since the camera was "
+                          "taught: positions may be off. Re-teach the camera (Calibrate, Guided set-up).")
+        hub.cam_track_last = {**out, "time": time.strftime("%H:%M:%S")}
+    if os.environ.get("PAPA_CAMERA_FOLLOW") and resp >= CAM_TRACK_MIN_RESP and math.hypot(dx, dy) >= CAM_TRACK_MIN_PX:
+        pts["points_px"] = [[round(p[0] + dx, 2), round(p[1] + dy, 2)] for p in pts["points_px"]]
+        _patch_calibration({"detection": {"camera_to_machine": pts}})
+        m = _master()
+        if m.pop("cam_fit", None) is not None:
+            _save_master(m)
+        _cam_save_ref(rgb)
+        out["applied"] = True
+        hub.cam_track_last = {**out, "time": time.strftime("%H:%M:%S")}
+    return out
+
+
+@app.post("/api/run/camera/shift")
+def run_camera_shift(payload: dict) -> dict:
+    """Move every camera point by {dx, dy} photo px (the camera was nudged by that
+    much since they were taken) and make the current photo the tracking reference."""
+    sc = _scan_or_400()
+    pts = dict(hub.cal.detection.get("camera_to_machine") or {})
+    if not pts.get("points_px"):
+        raise HTTPException(409, "No camera points to move.")
+    dx, dy = float(payload.get("dx", 0)), float(payload.get("dy", 0))
+    pts["points_px"] = [[round(p[0] + dx, 2), round(p[1] + dy, 2)] for p in pts["points_px"]]
+    _patch_calibration({"detection": {"camera_to_machine": pts}})
+    m = _master()
+    if m.pop("cam_fit", None) is not None:
+        _save_master(m)
+    _cam_save_ref(sc["rgb"])
+    _render_scan(sc)
+    reg_detect({})
+    return _run_setup()
+
+
 @app.get("/api/align")
 def align_info() -> dict:
     return _align_info()
@@ -2873,6 +2994,12 @@ async def align_scan(payload: dict | None = None) -> dict:
                 sc = sc2
         except HTTPException:
             pass
+    try:
+        sc["cam_track"] = _cam_track(sc["rgb"])
+        if sc["cam_track"] and sc["cam_track"].get("applied"):
+            _render_scan(sc)
+    except Exception as exc:  # noqa: BLE001  (tracking never blocks a photo)
+        print(f"camera tracking skipped: {exc}", flush=True)
     hub.align_scan = sc
     return _align_info()
 
@@ -5585,7 +5712,7 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
             # the copper sits inside the glass pattern: smaller than it, but not tiny
             comb = combmod.find_comb(img, ppm, (lo[0], lo[1], hi[0], hi[1]), expect_centre_mm=c_mm,
                                      expect_size_mm=regmod.array_extent(w, h, hub.machine.axes),
-                                     size_range=(0.35, 1.15))
+                                     size_range=(0.35, 1.25))
             why_not = combmod.LAST_REASON
         except Exception as exc:                             # noqa: BLE001
             comb, why_not = None, f"error: {exc}"
@@ -6069,6 +6196,7 @@ def cal_pair_slots(payload: dict) -> dict:
            "points_z": [gz] * len(mm), "points_level": ["glass"] * len(mm), "photo_size": size}
     _patch_calibration({"detection": {"camera_to_machine": pts}})
     if hub.align_scan:
+        _cam_save_ref(hub.align_scan["rgb"])
         _render_scan(hub.align_scan)
         reg_detect({})
     out = _run_setup()
@@ -6776,7 +6904,9 @@ async def run_find(payload: dict | None = None) -> dict:
     and turned from where its slot point says, with a warning past the limits."""
     await align_scan({})
     reg_detect({})
-    return {"slots": _run_find_summary(), "photo": (hub.align_scan or {}).get("time")}
+    tr = (hub.align_scan or {}).get("cam_track") or {}
+    return {"slots": _run_find_summary(), "photo": (hub.align_scan or {}).get("time"),
+            "camera_warning": tr.get("warning"), "camera_moved": tr if tr.get("applied") else None}
 
 
 @app.get("/api/run/find")
@@ -6784,6 +6914,33 @@ def run_find_last() -> dict:
     if not hub.align_scan:
         return {"slots": [], "photo": None}
     return {"slots": _run_find_summary(), "photo": hub.align_scan.get("time")}
+
+
+@app.post("/api/run/camera/recentre")
+def run_camera_recentre(payload: dict | None = None) -> dict:
+    """The camera was nudged: every array the camera sees is off by the same
+    amount from where its slot point says. Move the camera mapping by that
+    average (the copper centred on its glass), then find the arrays again."""
+    import numpy as np
+
+    offs = [x["copper_offset_mm"] for x in _run_find_summary() if x.get("copper_offset_mm")]
+    if len(offs) < 2:
+        raise HTTPException(409, "Need at least 2 arrays found whole to re-centre the camera.")
+    o = np.asarray(offs, float)
+    mean = o.mean(0)
+    if np.abs(o - mean).max() > 1.5:
+        raise HTTPException(409, "The arrays are off by different amounts, so it is not the camera that moved: "
+                                 "check how the substrates sit.")
+    pts = dict(hub.cal.detection.get("camera_to_machine") or {})
+    pts["points_mm"] = [[round(float(p[0] - mean[0]), 3), round(float(p[1] - mean[1]), 3)] for p in pts.get("points_mm") or []]
+    _patch_calibration({"detection": {"camera_to_machine": pts}})
+    m = _master()
+    if m.pop("cam_fit", None) is not None:
+        _save_master(m)
+    if hub.align_scan:
+        _render_scan(hub.align_scan)
+    reg_detect({})
+    return {"moved_mm": [round(float(mean[0]), 2), round(float(mean[1]), 2)], "slots": _run_find_summary()}
 
 
 @app.post("/api/run/lc-over")

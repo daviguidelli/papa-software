@@ -314,7 +314,7 @@
       <span class="label" style="margin:0">Run</span>
       <div style="display:grid;gap:8px">
         <b style="font-size:15px">1 · Find the arrays</b>
-        <div class="row" style="gap:8px;align-items:center"><button class="primary" id="smFind">Take photo &amp; find arrays</button><span class="mono" id="smFindMsg" style="font-size:12.5px"></span></div>
+        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><button class="primary" id="smFind">Take photo &amp; find arrays</button><button id="smRecentre" title="When every array is off by the same amount, the camera moved: shift the camera mapping back">Camera moved? Re-centre from these arrays</button><span class="mono" id="smFindMsg" style="font-size:12.5px"></span></div>
         <div id="smGrid" style="display:grid;grid-template-columns:repeat(3,minmax(0,200px));gap:6px"></div>
         <span class="muted" style="font-size:12px">Laid out as seen from the front. Warning when an array is turned more than 2° or shifted more than 1 mm from its slot point.</span>
       </div>
@@ -2958,7 +2958,10 @@ function smPaint(){const sl=(SM.find&&SM.find.slots)||[];if(!sl.length){$('#smGr
 document.addEventListener('click',e=>{const b=e.target.closest('[data-smslot]');if(!b)return;$('#smSlot').value=b.dataset.smslot;smPaint()});
 $('#smFind').onclick=()=>run('Arrays found',async()=>{$('#smFindMsg').textContent='Taking the photo and looking…';SM.find=await post('/api/run/find',{});
   const n=SM.find.slots.filter(q=>q.found).length,w=SM.find.slots.filter(q=>q.found&&(q.warnings||[]).length).length;
-  $('#smFindMsg').innerHTML=`Photo ${SM.find.photo||''}: ${n} array${n===1?'':'s'} found`+(w?`, <span style="color:#e0a030">${w} with a warning</span>`:'');smPaint();RG.crop={};rgLoad(true)});
+  $('#smFindMsg').innerHTML=`Photo ${SM.find.photo||''}: ${n} array${n===1?'':'s'} found`+(w?`, <span style="color:#e0a030">${w} with a warning</span>`:'')+(SM.find.camera_warning?`<br><b style="color:#ff6b6b">⚠ ${esc(SM.find.camera_warning)}</b>`:'')+(SM.find.camera_moved?`<br><span style="color:#5ad65a">Camera was nudged ${fmt(SM.find.camera_moved.dx,0)}, ${fmt(SM.find.camera_moved.dy,0)} px: followed it.</span>`:'');smPaint();RG.crop={};rgLoad(true)});
+$('#smRecentre').onclick=()=>{if(!confirm('Every array is off by about the same amount: shift the camera mapping so they line up with their slot points?\n\nOnly do this when the substrates sit properly in their pockets.'))return;
+  run('Camera re-centred',async()=>{const j=await post('/api/run/camera/recentre',{});SM.find={...SM.find,slots:j.slots};smPaint();
+    $('#smFindMsg').innerHTML=`<span style="color:#5ad65a">Camera re-centred by X ${fmt(j.moved_mm[0],2)}, Y ${fmt(j.moved_mm[1],2)} mm.</span>`})};
 $('#smOver').onclick=()=>{if(!confirm('Move X and Y over the load cell at the CURRENT height? Make sure the tip is high enough to clear everything on the way.'))return;run('Over the load cell',async()=>{setPos(await post('/api/run/lc-over',{}))})};
 async function smPoll(){try{const s=await api('/api/run/status');const r=s.routine||{};
   if(r.steps&&r.action==='run'){$('#smSteps').innerHTML=r.steps.map(st=>`<span style="color:${st.state==='done'?'#5ad65a':st.state==='running'?'#3cc8e6':st.state==='failed'?'#ff6b6b':'#888'}">${st.state==='done'?'✓':st.state==='running'?'▶':st.state==='failed'?'✗':'·'} ${esc(st.name)}</span>`).join('<br>')+(r.error?`<br><span style="color:#ff6b6b">⚠ ${esc(r.error)}</span>`:r.finished?'<br><b style="color:#5ad65a">Done.</b>':'');}

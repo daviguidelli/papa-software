@@ -31,18 +31,28 @@ def _no(why: str) -> None:
     return None
 
 
-def copper_dark(rgb: np.ndarray) -> np.ndarray:
-    """0..255: how copper-like each pixel is, by colour strength (saturation),
-    not brightness: dark brown and bright gold copper are both strongly
-    coloured, while pale glass, the cream mount and grey metal are weakly
-    coloured whatever the exposure. Blue is never copper."""
+def copper_dark(rgb: np.ndarray) -> np.ndarray:  # noqa: D401
+    """0..255: how copper-like each pixel is, whatever the lighting. Two cues,
+    the stronger wins: colour strength (gold / brown copper is strongly
+    coloured, the cream mount and glass are not) and darkness RELATIVE to the
+    local surroundings (grey-looking copper lines on pale glass). Blue and
+    cool grey metal are never copper."""
     f = rgb.astype(np.float32)
     r, g, b = f[..., 0], f[..., 1], f[..., 2]
     mx = np.maximum(np.maximum(r, g), b)
     mn = np.minimum(np.minimum(r, g), b)
-    d = 255.0 * (mx - mn) / np.maximum(mx, 1.0)
-    d[r < b + 10.0] = 0.0                      # copper is warm: red well above blue (blue tape, glass tint are not)
-    d[(r - g) < 4.0] = 0.0                     # grey metal (the clip) and greenish glass are not copper
+    sat = 255.0 * (mx - mn) / np.maximum(mx, 1.0)
+    sat[r < b + 10.0] = 0.0
+    sat[(r - g) < 4.0] = 0.0
+    import cv2
+
+    gray = 0.299 * r + 0.587 * g + 0.114 * b
+    k = max(3, int(round(min(gray.shape) / 30)) | 1)          # surroundings: about one finger gap
+    bg = cv2.GaussianBlur(cv2.dilate(gray, np.ones((k, k), np.uint8)), (0, 0), k / 2)
+    dark = np.clip((bg - gray) / np.maximum(bg, 1.0) * 400.0, 0, 255)
+    dark[(r < b + 5.0) | (r < g + 2.0)] = 0.0  # neutral / cool / greenish: clamp metal, shadows; copper is a little red-warm
+    d = np.maximum(sat, dark)
+    d[b > r + 15.0] = 0.0                      # blue tape / mounts are never copper
     return np.clip(d, 0, 255).astype(np.uint8)
 
 
