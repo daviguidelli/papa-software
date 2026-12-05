@@ -6,7 +6,7 @@
 <title>PAPA — System validation</title>
 <link rel="icon" href="/static/papa-logo.png">
 <link rel="stylesheet" href="/static/papa.css">
-<style>#modeRun label.rgInl{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink)}#modeRun label.rgInl input{width:90px}#ruSetup>summary::-webkit-details-marker{display:none}.rgSl{margin:10px 0}.rgSl>div{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:4px}.rgSl input[type=number]{width:72px;text-align:right;padding:2px 4px}.rgSl input[type=range]{width:100%;accent-color:#3f9f4f}.rgLegend span{display:inline-flex;align-items:center;gap:5px}.rgLegend i{display:inline-block;width:18px}#rgCard label{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:12.5px;color:var(--ink)}#rgCard label input[type=number]{width:70px;padding:4px 6px}</style>
+<style>.layout.norail{grid-template-columns:1fr}.layout.norail>aside.side{display:none}nav.steps{display:flex;gap:8px;flex-wrap:wrap}nav.steps button{min-height:40px;padding:0 18px;font-size:13px}nav.steps button[aria-current=true]{background:var(--ink);color:var(--bg)}nav.steps button b{margin-right:6px}nav.subm{margin:-4px 0 14px!important;gap:22px!important}nav.subm .mode{font-size:11px!important}label.rgInl{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink)}#modeRun label.rgInl{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink)}#modeRun label.rgInl input{width:90px}#ruSetup>summary::-webkit-details-marker{display:none}.rgSl{margin:10px 0}.rgSl>div{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:4px}.rgSl input[type=number]{width:72px;text-align:right;padding:2px 4px}.rgSl input[type=range]{width:100%;accent-color:#3f9f4f}.rgLegend span{display:inline-flex;align-items:center;gap:5px}.rgLegend i{display:inline-block;width:18px}#rgCard label{display:inline-flex;flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:12.5px;color:var(--ink)}#rgCard label input[type=number]{width:70px;padding:4px 6px}</style>
 </head>
 <body>
 <div class="bg"></div>
@@ -22,12 +22,16 @@
 </div>
 <div class="modebar"><nav class="modes" id="modes" role="tablist" aria-label="Mode">
   <button class="mode" role="tab" data-mode="run" aria-selected="false">Run</button>
-  <button class="mode" role="tab" data-mode="cal" aria-selected="false">Calibrate</button>
+  <button class="mode" role="tab" data-mode="setup" aria-selected="false">Setup</button>
   <button class="mode" role="tab" data-mode="manual" aria-selected="true">Manual test &amp; calibration</button>
-  <button class="mode" role="tab" data-mode="auto" aria-selected="false">Autonomous</button>
-  <button class="mode" role="tab" data-mode="scrub" aria-selected="false">Scrub</button>
-  <button class="mode" role="tab" data-mode="align" aria-selected="false">Substrates</button>
-</nav><button class="danger" id="estop">E-STOP</button></div></div></header>
+</nav><button class="danger" id="estop">E-STOP</button></div>
+<nav class="modes subm" id="setupBar" hidden role="tablist" aria-label="Setup">
+  <button class="mode sub" role="tab" data-mode="cal">Positions &amp; heights</button>
+  <button class="mode sub" role="tab" data-mode="lc">Load cell &amp; Z</button>
+  <button class="mode sub" role="tab" data-mode="scrub">Lines · scrub</button>
+  <button class="mode sub" role="tab" data-mode="align">Substrates</button>
+  <button class="mode sub" role="tab" data-mode="auto">Autonomous (routine 2)</button>
+</nav></div></header>
 
 <div class="wrap"><div class="layout">
 
@@ -310,65 +314,32 @@
 
   <!-- ============ RUN: everything in one place ============ -->
   <div id="modeRun" class="stack" hidden>
-    <div class="card" style="padding:14px;display:grid;gap:14px" id="smCard">
-      <span class="label" style="margin:0">Run</span>
+    <nav class="steps" id="rnSteps">
+      <button data-rnstep="1"><b>1</b> Pattern</button>
+      <button data-rnstep="2"><b>2</b> Slides</button>
+      <button data-rnstep="3"><b>3</b> Run</button>
+    </nav>
+
+    <div class="card rnStep" data-rnpanel="1" style="padding:16px;display:grid;gap:12px">
+      <span class="label" style="margin:0">1 · Pattern</span>
+      <p class="note" style="margin:0">Open the sketcher: upload a photo of the slide, click its 4 corners, draw the bridges, then <b>Save as the Run pattern</b>. Every slide gets this pattern.</p>
+      <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
+        <a class="btn primary" href="/static/bridge_sketcher.html?for=run" style="display:inline-flex;align-items:center">Open the sketcher</a>
+        <span class="mono" id="rnPat" style="font-size:13px"></span>
+      </div>
+      <div><button class="gold" data-rngo="2">Next: slides →</button></div>
+    </div>
+
+    <div class="rnStep" data-rnpanel="2" hidden>
+    <div class="card" style="padding:16px;display:grid;gap:12px">
+      <span class="label" style="margin:0">2 · Slides · find, correct, confirm</span>
       <div style="display:grid;gap:8px">
-        <b style="font-size:15px">1 · Find the arrays</b>
+        <b style="font-size:15px">Take a photo and find the arrays</b>
         <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><button class="primary" id="smFind">Take photo &amp; find arrays</button><button id="smRecentre" title="When every array is off by the same amount, the camera moved: shift the camera mapping back">Camera moved? Re-centre from these arrays</button><span class="mono" id="smFindMsg" style="font-size:12.5px"></span></div>
         <div id="smGrid" style="display:grid;grid-template-columns:repeat(3,minmax(0,200px));gap:6px"></div>
         <span class="muted" style="font-size:12px">Laid out as seen from the front. Warning when an array is turned more than 2° or shifted more than 1 mm from its slot point.</span>
       </div>
-      <div style="display:grid;gap:8px">
-        <b style="font-size:15px">2 · Put the tip over the load cell</b>
-        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><button id="smOver">Move over the load cell (X and Y only)</button>
-          <span class="muted" style="font-size:12.5px">Then lower with <b>Z−</b> until the tip is <b>3–5 mm above</b> the cell. Run calibrates Z on it first.</span></div>
-      </div>
-      <div style="display:grid;gap:8px">
-        <b style="font-size:15px">3 · Run</b>
-        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
-          <label class="rgInl">Swab <input type="number" id="smSwab" min="1" max="24" value="1" style="width:64px"></label>
-          <label class="rgInl">on substrate <input type="number" id="smSlot" min="1" max="9" value="1" style="width:64px"></label>
-          <label class="rgInl">position from <select id="smPos"><option value="slot" selected>saved slot point (Calibrate)</option><option value="camera">the camera's found array</option></select></label>
-          <button class="gold" id="smRun">Run: calibrate Z, grab swab, scrub</button>
-          <button class="danger" id="smStop">Stop</button>
-        </div>
-        <div id="smSteps" class="mono" style="font-size:12.5px;line-height:1.7"></div>
-      </div>
-    </div>
-    <details class="card" style="padding:14px" id="ruAdvanced"><summary style="cursor:pointer"><span class="label" style="margin:0">Advanced (setup, check-slot view, batch runs)</span></summary><div class="stack" style="margin-top:12px">
-    <details class="card" id="ruSetup" style="padding:14px">
-      <summary style="cursor:pointer;list-style:none"><span class="label" style="margin:0">1 · Setup</span> <span class="muted" style="font-size:12.5px">(once, again only if the camera moves)</span>
-        <span id="ruChecks" style="display:inline-flex;gap:10px;margin-left:10px;font-size:12.5px;flex-wrap:wrap"></span></summary>
-      <div style="margin-top:12px;display:grid;gap:16px">
-        <p class="note" style="margin:0">Camera points and slot points are in the <b>Calibrate</b> tab.</p>
-        <div>
-          <b style="font-size:14px">Area to wipe</b> <span class="muted" style="font-size:12.5px">the glass substrate, from the red-mark corner (the Scrub tab's size)</span>
-          <div class="row" style="gap:10px;margin-top:6px;align-items:center;flex-wrap:wrap">
-            <label class="rgInl">width (X) <input type="number" id="ruW" step="0.01" min="1"> mm</label>
-            <label class="rgInl">height (Y) <input type="number" id="ruH" step="0.01" min="1"> mm</label>
-            <button class="sm" id="ruArrSave">Save</button>
-            <span class="muted" id="ruMeas" style="font-size:12.5px"></span><button class="sm" id="ruUseMeas" hidden>Use the measured size</button>
-          </div>
-        </div>
-        <div>
-          <b style="font-size:14px">Slide height</b> <span class="muted" style="font-size:12.5px">mm above the load-cell touch, where the swab meets the glass</span>
-          <div class="row" style="gap:10px;margin-top:6px;align-items:center">
-            <label class="rgInl"><input type="number" id="ruSlide" step="0.01"> mm</label><button class="sm" id="ruSlideSave">Save</button>
-            <span class="muted mono" id="ruSlideAbs" style="font-size:12.5px"></span>
-          </div>
-        </div>
-      </div>
-    </details>
-
-    <div class="card" style="padding:14px">
-      <div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
-        <span class="label" style="margin:0">2 · Photo</span><span class="muted" id="ruPhotoInfo" style="font-size:12.5px"></span>
-      </div>
-      <div class="row" style="gap:8px;margin:10px 0;align-items:center;flex-wrap:wrap">
-        <button class="primary" id="rgCap">Take photo &amp; find arrays</button>
-        <span class="muted" style="font-size:12.5px">Then click a slot to check it.</span>
-      </div>
-      <div id="ruMap" style="display:grid;grid-template-columns:repeat(3,minmax(0,170px));gap:8px"></div>
+      <p class="note" style="margin:0">Then check each slide below: drag to correct if needed and press <b>Confirm</b>. Only confirmed slides can run.</p>
     </div>
       <div class="card" id="rgCard" style="padding:14px;margin:12px 0">
         <div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
@@ -455,20 +426,52 @@
         </div>
       </div>
 
-    <div class="card" style="padding:14px">
-      <span class="label" style="margin:0">4 · Run</span>
-      <p class="note" style="margin:6px 0 10px">Only confirmed slots run. <b>Full routine</b>: check Z, grip a fresh swab, scrub, dispose, next slot. <b>Scrub only</b>: scrub with the swab already in the jaws. Keep a hand near E-STOP.</p>
-      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,260px));gap:8px">
-        <button class="gold" id="ruRunOne">Full routine · slot –</button>
-        <button id="ruScrubOne">Scrub only · slot –</button>
-        <button class="gold" id="ruRunAll">Full routine · all confirmed</button>
-        <button id="ruScrubAll">Scrub only · all confirmed</button>
-        <button class="danger" id="ruStop">Stop now</button>
-        <button id="ruStopAfter" hidden>Stop after this slot</button>
-      </div>
-      <p class="mono" id="ruStatus" style="font-size:12.5px;margin:10px 0 0"></p>
+      <div><button class="gold" data-rngo="3">Next: run →</button></div>
     </div>
-    </div></details>
+
+    <div class="card rnStep" data-rnpanel="3" hidden style="padding:16px;display:grid;gap:14px">
+      <span class="label" style="margin:0">3 · Run</span>
+      <p class="note" style="margin:0">For each slide, in order: grip a fresh swab → calibrate Z on the load cell (1.1 N) → scribe → swab into the bin. Parks at the safe height at the end. Keep a hand near E-STOP.</p>
+      <div><span style="font-size:13px">Slides to scribe</span><div id="rnSlots" style="display:grid;grid-template-columns:repeat(3,minmax(0,150px));gap:6px;margin-top:6px"></div></div>
+      <div class="row" style="gap:12px;align-items:center;flex-wrap:wrap">
+        <label class="rgInl">first swab <input type="number" id="rnSwab" min="1" max="24" step="1" style="width:70px"></label>
+        <span class="muted" id="rnSwabNote" style="font-size:12.5px"></span>
+      </div>
+      <div class="row" style="gap:10px;flex-wrap:wrap">
+        <button class="gold" id="rnStart">Start</button>
+        <button class="danger" id="rnStop">Stop</button>
+      </div>
+    </div>
+
+    <div class="card" id="rnStatus" style="padding:14px;display:grid;gap:8px">
+      <div class="row" style="justify-content:space-between;align-items:baseline"><span class="label" style="margin:0">Status · Z · errors</span><span class="mono muted" id="rnZnow" style="font-size:12.5px"></span></div>
+      <div id="rnErr" class="mono" style="font-size:13px;color:#ff6b6b"></div>
+      <div id="rnZ" class="mono" style="font-size:12.5px"></div>
+      <div id="rnLog" class="mono" style="font-size:12.5px;line-height:1.7"></div>
+    </div>
+  </div>
+
+  <div id="modeLc" class="stack" hidden>
+    <div class="card" style="padding:16px;display:grid;gap:14px">
+      <span class="label" style="margin:0">Load cell &amp; Z</span>
+      <div class="mono" id="lcxInfo" style="font-size:13px;line-height:1.8"></div>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+        <button class="gold" id="lcxSetXY">Load cell is under the tip: save X Y</button>
+        <button id="smOver">Move over the load cell (X and Y only)</button>
+      </div>
+      <div>
+        <b style="font-size:14px">First Z calibration (by hand, once)</b>
+        <p class="note" style="margin:4px 0 8px">Swab in the jaws, tip over the load cell, lowered with <b>Z−</b> to <b>3–5 mm above</b> it. After this, every run calibrates Z by itself with each new swab.</p>
+        <button class="primary" id="lcxCal">Calibrate Z here</button>
+      </div>
+      <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
+        <label class="rgInl">next fresh swab <input type="number" id="lcxSwab" min="1" max="24" step="1" style="width:70px"></label>
+        <button class="sm" id="lcxSwabSave">Save</button>
+        <span class="muted" style="font-size:12.5px">counts up by itself as swabs are used; set it back to 1 after refilling the rack</span>
+      </div>
+      <p class="note" id="lcxMsg" style="margin:0"></p>
+      <p class="muted" style="font-size:12.5px;margin:0">Heights (glass, pickup, bin, travel) are in <b>Positions &amp; heights</b>. Load cell zero and scale are in <b>Manual</b> → Load cell.</p>
+    </div>
   </div>
 
   <!-- ============ CALIBRATE: every XY position ============ -->
@@ -600,6 +603,71 @@
       <span class="label" style="margin:0">4 · Bin</span>
       <div class="row" id="calBin" style="gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap"></div>
     </div>
+    <details class="card" style="padding:14px" id="ruOlder"><summary style="cursor:pointer"><span class="label" style="margin:0">Older run controls · one swab on one slot, batch runs</span></summary><div class="stack" style="margin-top:12px">
+    <div class="card" style="padding:14px;display:grid;gap:8px">
+      <div style="display:grid;gap:8px">
+        <b style="font-size:15px">3 · Run</b>
+        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+          <label class="rgInl">Swab <input type="number" id="smSwab" min="1" max="24" value="1" style="width:64px"></label>
+          <label class="rgInl">on substrate <input type="number" id="smSlot" min="1" max="9" value="1" style="width:64px"></label>
+          <label class="rgInl">position from <select id="smPos"><option value="slot" selected>saved slot point (Calibrate)</option><option value="camera">the camera's found array</option></select></label>
+          <button class="gold" id="smRun">Run: calibrate Z, grab swab, scrub</button>
+          <button class="danger" id="smStop">Stop</button>
+        </div>
+        <div id="smSteps" class="mono" style="font-size:12.5px;line-height:1.7"></div>
+      </div>
+    </div>
+    <details class="card" style="padding:14px" id="ruAdvanced" open><summary style="cursor:pointer"><span class="label" style="margin:0">Advanced (setup, check-slot view, batch runs)</span></summary><div class="stack" style="margin-top:12px">
+    <details class="card" id="ruSetup" style="padding:14px">
+      <summary style="cursor:pointer;list-style:none"><span class="label" style="margin:0">1 · Setup</span> <span class="muted" style="font-size:12.5px">(once, again only if the camera moves)</span>
+        <span id="ruChecks" style="display:inline-flex;gap:10px;margin-left:10px;font-size:12.5px;flex-wrap:wrap"></span></summary>
+      <div style="margin-top:12px;display:grid;gap:16px">
+        <p class="note" style="margin:0">Camera points and slot points are in the <b>Calibrate</b> tab.</p>
+        <div>
+          <b style="font-size:14px">Area to wipe</b> <span class="muted" style="font-size:12.5px">the glass substrate, from the red-mark corner (the Scrub tab's size)</span>
+          <div class="row" style="gap:10px;margin-top:6px;align-items:center;flex-wrap:wrap">
+            <label class="rgInl">width (X) <input type="number" id="ruW" step="0.01" min="1"> mm</label>
+            <label class="rgInl">height (Y) <input type="number" id="ruH" step="0.01" min="1"> mm</label>
+            <button class="sm" id="ruArrSave">Save</button>
+            <span class="muted" id="ruMeas" style="font-size:12.5px"></span><button class="sm" id="ruUseMeas" hidden>Use the measured size</button>
+          </div>
+        </div>
+        <div>
+          <b style="font-size:14px">Slide height</b> <span class="muted" style="font-size:12.5px">mm above the load-cell touch, where the swab meets the glass</span>
+          <div class="row" style="gap:10px;margin-top:6px;align-items:center">
+            <label class="rgInl"><input type="number" id="ruSlide" step="0.01"> mm</label><button class="sm" id="ruSlideSave">Save</button>
+            <span class="muted mono" id="ruSlideAbs" style="font-size:12.5px"></span>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <div class="card" style="padding:14px">
+      <div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
+        <span class="label" style="margin:0">2 · Photo</span><span class="muted" id="ruPhotoInfo" style="font-size:12.5px"></span>
+      </div>
+      <div class="row" style="gap:8px;margin:10px 0;align-items:center;flex-wrap:wrap">
+        <button class="primary" id="rgCap">Take photo &amp; find arrays</button>
+        <span class="muted" style="font-size:12.5px">Then click a slot to check it.</span>
+      </div>
+      <div id="ruMap" style="display:grid;grid-template-columns:repeat(3,minmax(0,170px));gap:8px"></div>
+    </div>
+    <div class="card" style="padding:14px">
+      <span class="label" style="margin:0">4 · Run</span>
+      <p class="note" style="margin:6px 0 10px">Only confirmed slots run. <b>Full routine</b>: check Z, grip a fresh swab, scrub, dispose, next slot. <b>Scrub only</b>: scrub with the swab already in the jaws. Keep a hand near E-STOP.</p>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,260px));gap:8px">
+        <button class="gold" id="ruRunOne">Full routine · slot –</button>
+        <button id="ruScrubOne">Scrub only · slot –</button>
+        <button class="gold" id="ruRunAll">Full routine · all confirmed</button>
+        <button id="ruScrubAll">Scrub only · all confirmed</button>
+        <button class="danger" id="ruStop">Stop now</button>
+        <button id="ruStopAfter" hidden>Stop after this slot</button>
+      </div>
+      <p class="mono" id="ruStatus" style="font-size:12.5px;margin:10px 0 0"></p>
+    </div>
+    </div></details>
+
+    </div></details>
   </div>
 
   <!-- ============ AUTONOMOUS ============ -->
@@ -2094,11 +2162,19 @@ $('#swUpdate').onclick=()=>{
 $('#f-software').addEventListener('toggle',e=>{if(e.target.open)swLoad()});
 
 
+const SETUP_SUBS=['cal','lc','scrub','align','auto'];
 function setMode(m){
+  if(m==='setup')m=LS.get('setupSub','cal');
+  if(!SETUP_SUBS.includes(m)&&!['run','manual'].includes(m))m='run';
+  if(SETUP_SUBS.includes(m))LS.set('setupSub',m);
   S.mode=m;LS.set('mode',m);
-  document.querySelectorAll('.mode').forEach(b=>b.setAttribute('aria-selected',b.dataset.mode===m));
-  $('#modeManual').hidden=m!=='manual';$('#modeAuto').hidden=m!=='auto';$('#modeScrub').hidden=m!=='scrub';$('#modeAlign').hidden=m!=='align';$('#modeRun').hidden=m!=='run';$('#modeCal').hidden=m!=='cal';if(m!=='cal'&&typeof calLiveStop==='function')calLiveStop();
-  if(m==='auto'||m==='scrub'||m==='align'||m==='run'||m==='cal'){if(!['auto','scrub','align','run','cal'].includes(S.tab))prevTab=S.tab;S.tab=m;setWatch(false);camStop();m==='auto'?(loadAuto(),loadR1(),loadR2()):m==='scrub'?loadScrub():m==='run'?(ruLoad(),smLoad()):m==='cal'?(ruLoad(),calLoad(),htLoad(),(typeof gsLoadA==='function'&&!GS.aCorners&&gsLoadA())):(loadAlign(),loadRef(),alCamLoad())}
+  const top=SETUP_SUBS.includes(m)?'setup':m;
+  document.querySelectorAll('#modes .mode').forEach(b=>b.setAttribute('aria-selected',b.dataset.mode===top));
+  document.querySelectorAll('#setupBar .mode').forEach(b=>b.setAttribute('aria-selected',b.dataset.mode===m));
+  $('#setupBar').hidden=top!=='setup';
+  document.querySelector('.layout').classList.toggle('norail',m==='run');
+  $('#modeManual').hidden=m!=='manual';$('#modeAuto').hidden=m!=='auto';$('#modeScrub').hidden=m!=='scrub';$('#modeAlign').hidden=m!=='align';$('#modeRun').hidden=m!=='run';$('#modeCal').hidden=m!=='cal';$('#modeLc').hidden=m!=='lc';if(m!=='cal'&&typeof calLiveStop==='function')calLiveStop();
+  if(m!=='manual'){if(!['auto','scrub','align','run','cal','lc'].includes(S.tab))prevTab=S.tab;S.tab=m;setWatch(false);camStop();m==='auto'?(loadAuto(),loadR1(),loadR2()):m==='scrub'?loadScrub():m==='run'?(ruLoad(),smLoad(),rnLoad()):m==='lc'?(ruLoad(),rnLoad()):m==='cal'?(ruLoad(),calLoad(),htLoad(),(typeof gsLoadA==='function'&&!GS.aCorners&&gsLoadA())):(loadAlign(),loadRef(),alCamLoad())}
   else{const t=document.querySelector('.tab[data-tab="'+prevTab+'"]');S.tab='';if(t)t.click()}
 }
 document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>{if(S.mode!==b.dataset.mode)setMode(b.dataset.mode)});
@@ -2106,8 +2182,8 @@ document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>{if(S.mode!==b.datas
 /* ---------- start ---------- */
 setInterval(()=>{if(!S.busy)poll()},1500);
 setInterval(loadDev,15000);
-(async()=>{await Promise.all([poll(),loadDev(),loadCal()]);paintOffset();paint();{const qm=new URLSearchParams(location.search).get('mode');if(['auto','scrub','align','run','cal'].includes(qm))LS.set('mode',qm)}
-  if(['auto','scrub','align','run','cal'].includes(LS.get('mode','run')))setMode(LS.get('mode','run'));else if(S.tab==='cell')setWatch(true)})();
+(async()=>{await Promise.all([poll(),loadDev(),loadCal()]);paintOffset();paint();{const qm=new URLSearchParams(location.search).get('mode');if(['auto','scrub','align','run','cal','lc','setup'].includes(qm))LS.set('mode',qm)}
+  if(['auto','scrub','align','run','cal','lc','setup'].includes(LS.get('mode','run')))setMode(LS.get('mode','run'));else if(S.tab==='cell')setWatch(true)})();
 
 document.getElementById('gsSave').addEventListener('click',async()=>{
   const m=$('#gsMsg');
@@ -2975,6 +3051,56 @@ $('#smRun').onclick=()=>{const k=+$('#smSlot').value,n=+$('#smSwab').value;
     smPoll()})};
 $('#smStop').onclick=()=>run('Stop',async()=>{await post('/api/run/stop',{});smPoll()});
 async function smLoad(){try{SM.find=await api('/api/run/find')}catch(e){}smPaint();smPoll()}
+
+// ---- Run tab: 1 pattern, 2 slides, 3 run; status always below
+var RN={step:+LS.get('rnStep',1)||1,st:null,timer:null,pat:null,pick:null};
+function rnShow(n){RN.step=n;LS.set('rnStep',n);
+  document.querySelectorAll('[data-rnpanel]').forEach(e=>e.hidden=+e.dataset.rnpanel!==n);
+  document.querySelectorAll('[data-rnstep]').forEach(b=>b.setAttribute('aria-current',+b.dataset.rnstep===n));
+  if(n===2&&typeof rgLoad==='function')rgLoad(true);if(n===3)rnPaintSlots()}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-rnstep],[data-rngo]');if(!b)return;rnShow(+(b.dataset.rnstep||b.dataset.rngo))});
+function rnConfirmed(){const a=typeof RG!=='undefined'&&RG.info;return a?a.slots.filter(x=>['confirmed','pushed'].includes(x.status)).map(x=>x.slot):[]}
+function rnPaintSlots(){const a=typeof RG!=='undefined'&&RG.info,ok=rnConfirmed();
+  if(RN.pick===null)RN.pick=ok.slice();RN.pick=RN.pick.filter(k=>ok.includes(k));
+  const L=[7,8,9,4,5,6,1,2,3].map(k=>{const sl=a&&a.slots.find(x=>x.slot===k);return {k,ok:ok.includes(k),st:sl?sl.status:'—'}});
+  const lay=(typeof gsLayout==='function'&&RU&&RU.setup&&RU.setup.slots)?gsLayout([1,2,3,4,5,6,7,8,9].map(k=>{const q=(RU.setup.slots.points||[]).find(x=>x.slot===k);return {slot:k,xy:q?q.xy:[0,0]}})):L.map(x=>x.k);
+  $('#rnSlots').innerHTML=lay.map(k=>{const x=L.find(y=>y.k===k)||{k,ok:false,st:'—'},on=RN.pick.includes(k);
+    return `<label style="display:flex;gap:8px;align-items:center;padding:8px;border:1px solid var(--line);opacity:${x.ok?1:.45};text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink)"><input type="checkbox" data-rnslot="${k}" ${on?'checked':''} ${x.ok?'':'disabled'}><b style="font-size:16px">${k}</b><span class="muted" style="font-size:11.5px">${x.ok?'confirmed':esc(x.st||'')}</span></label>`}).join('');
+  const n=RN.pick.length,s0=+$('#rnSwab').value||1;
+  $('#rnSwabNote').textContent=n?`uses swabs ${s0}–${s0+n-1}`+(s0+n-1>24?' · not enough swabs in the rack':''):(ok.length?'tick the slides to scribe':'no confirmed slide yet: step 2')}
+document.addEventListener('change',e=>{const c=e.target.closest('[data-rnslot]');if(!c)return;const k=+c.dataset.rnslot;RN.pick=c.checked?[...new Set([...RN.pick,k])].sort((a,b)=>a-b):RN.pick.filter(x=>x!==k);rnPaintSlots()});
+$('#rnSwab').oninput=rnPaintSlots;
+async function rnLoad(){try{const j=await api('/api/scrub');const st=j.settings||j;const a=st.area||{},b=(st.bridges||[]).length;
+    RN.pat=st;$('#rnPat').textContent=a.w?`Pattern: ${fmt(a.w,2)} × ${fmt(a.h,2)} mm · ${b} bridge${b===1?'':'s'}`:'No pattern saved yet';}catch(e){}
+  await rnPoll();if(document.activeElement!==$('#rnSwab')&&RN.st)$('#rnSwab').value=RN.st.next_swab;rnShow(RN.step)}
+function rnPaint(){const j=RN.st;if(!j)return;const st=j.status;
+  $('#rnZnow').textContent=S.pos?`Z now ${fmt(S.pos[2],2)}`:'';
+  const zl=j.zlog||[],lz=j.last_zcal;
+  $('#rnZ').innerHTML=(zl.length?zl:[]).map(z=>`${esc(z.slide)} · swab ${z.swab}: contact ${z.contact_moved_mm>=0?'+':''}${fmt(z.contact_moved_mm,2)} mm vs last, ${fmt(z.force_n,2)} N`).join('<br>')
+    ||(lz?`Last Z calibration: contact ${lz.contact_moved_mm>=0?'+':''}${fmt(lz.contact_moved_mm,2)} mm vs the one before, ${fmt(lz.force_n,2)} N`:'No Z calibration on the load cell yet (Setup → Load cell & Z).');
+  if(!st){$('#rnLog').innerHTML='';$('#rnErr').textContent='';return}
+  const steps=st.steps||[],done=steps.filter(x=>x.state==='done').length,cur=steps.find(x=>x.state==='running'),bad=steps.find(x=>x.state==='failed');
+  $('#rnErr').textContent=st.error?'⚠ '+st.error+(bad?`  (at: ${bad.name})`:''):'';
+  $('#rnLog').innerHTML=(j.busy&&cur?`<b style="color:#3cc8e6">▶ ${esc(cur.name)}</b> · ${done}/${steps.length} steps<br>`:st.finished?`<b style="color:#5ad65a">Done: ${done}/${steps.length} steps.</b><br>`:'')
+    +steps.map(x=>`<span style="color:${x.state==='done'?'#5ad65a':x.state==='running'?'#3cc8e6':x.state==='failed'?'#ff6b6b':'#888'}">${x.state==='done'?'✓':x.state==='running'?'▶':x.state==='failed'?'✗':'·'} ${esc(x.name)}</span>`).join('<br>');
+  $('#rnStart').disabled=!!j.busy}
+async function rnPoll(){try{RN.st=await api('/api/run/routine');rnPaint();lcxPaint()}catch(e){}
+  clearTimeout(RN.timer);if((S.mode==='run'||S.mode==='lc')&&RN.st&&RN.st.busy)RN.timer=setTimeout(rnPoll,700)}
+$('#rnStart').onclick=()=>{const k=RN.pick||[],s0=+$('#rnSwab').value;if(!k.length){$('#rnErr').textContent='⚠ Tick at least one confirmed slide.';return}
+  if(!confirm(`Scribe slide${k.length>1?'s':''} ${k.join(', ')} with swab${k.length>1?'s':''} ${s0}${k.length>1?'–'+(s0+k.length-1):''}?\n\nFor each slide: grip a fresh swab, calibrate Z on the load cell, scribe, swab into the bin. Parks at the safe height at the end.\n\nKeep a hand near E-STOP.`))return;
+  run('Run started',async()=>{$('#rnErr').textContent='';try{RN.st={...(RN.st||{}),...await post('/api/run/routine',{slots:k,swab:s0})}}catch(e){$('#rnErr').textContent='⚠ Not started: '+(e.message||e);throw e}rnPaint();rnPoll()})};
+$('#rnStop').onclick=()=>run('Stopped',async()=>{await post('/api/run/stop',{});setTimeout(rnPoll,400)});
+{const _pr=paint;paint=function(){_pr();if(S.mode==='run'){$('#rnZnow').textContent=S.pos?`Z now ${fmt(S.pos[2],2)}`:'';if(RN.step===3&&typeof RG!=='undefined'&&RG.info)rnPaintSlots()}}}
+
+// ---- Setup · Load cell & Z
+function lcxPaint(){const l=(S.cal&&S.cal.load_cell)||{};
+  $('#lcxInfo').innerHTML=`<div>Load cell X Y: <b>${l.xy_set?`X ${fmt(l.x,2)} · Y ${fmt(l.y,2)}`:'<span class="err">not saved</span>'}</b></div>`
+    +`<div>Last Z calibration: <b>${RN.st&&RN.st.last_zcal?`contact ${RN.st.last_zcal.contact_moved_mm>=0?'+':''}${fmt(RN.st.last_zcal.contact_moved_mm,2)} mm, ${fmt(RN.st.last_zcal.force_n,2)} N`:'—'}</b></div>`;
+  if(RN.st&&document.activeElement!==$('#lcxSwab'))$('#lcxSwab').value=RN.st.next_swab}
+$('#lcxSetXY').onclick=()=>run('Load cell X Y saved',async()=>{await post('/api/loadcell/position',{capture_xy:true});await loadCal();lcxPaint()});
+$('#lcxCal').onclick=()=>{if(!confirm('Calibrate Z on the load cell from here? The tip must be over the cell, 3–5 mm above it, with a swab in the jaws. It steps down to 1.1 N, sets Z, then rises to the safe height.'))return;
+  run('Z calibrated',async()=>{let r;try{r=await post('/api/run/lc-calibrate',{})}catch(e){$('#lcxMsg').textContent='⚠ '+(e.message||e);throw e}$('#lcxMsg').textContent=`Z set from the contact (${fmt(r.force_n,2)} N). Runs now calibrate Z by themselves.`;await loadCal();rnPoll()})};
+$('#lcxSwabSave').onclick=()=>run('Next swab saved',async()=>{RN.st=await post('/api/run/next-swab',{swab:+$('#lcxSwab').value});lcxPaint();rnPaint()});
 </script>
 </body>
 </html>

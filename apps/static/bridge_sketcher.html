@@ -926,10 +926,10 @@ function updateUI(){
 /* ---------- from the scan (Substrates tab) ---------- */
 var FS={id:null,list:[],patterns:{},dirty:false,skipGlass:{},skipArr:{}};
 const fsIdx=()=>FS.list.findIndex(s=>s.id===FS.id);
-const FOR_SCRUB=new URLSearchParams(location.search).get('for')==='scrub';
+const FOR_WHAT=new URLSearchParams(location.search).get('for'),FOR_SCRUB=FOR_WHAT==='scrub'||FOR_WHAT==='run',FOR_RUN=FOR_WHAT==='run';
 async function fsList(){
   if(FOR_SCRUB){
-    $('#sec-scan').hidden=true;$('#sec-scrubsend').hidden=false;$('#backBtn').innerHTML='&larr; Back to scrub';
+    $('#sec-scan').hidden=true;$('#sec-scrubsend').hidden=false;$('#backBtn').innerHTML='&larr; Back to scrub';if(FOR_RUN){$('#backBtn').innerHTML='&larr; Back to Run';$('#sendScrub').textContent='Save as the Run pattern';$('#sec-scrubsend summary').textContent='Run pattern';$('#sec-scrubsend .note').textContent='This is the pattern every slide in the Run tab gets. Upload a photo of a slide, click its 4 corners, draw the bridges, then save.'}
     try{const r=await fetch('/api/align');const a=await r.json();const subs=(a.scan&&a.scan.substrates)||[];
       if(subs.length){$('#scrubPickWrap').hidden=false;$('#scrubPick').innerHTML='<option value="">Choose…</option>'+subs.map(s=>`<option>${s.id}</option>`).join('')}
     }catch(e){}
@@ -1042,7 +1042,7 @@ $('#fsSel').onchange=e=>fsLoad(e.target.value);
 function fsBack(){
   if(FS&&FS.dirty&&FS.id&&!confirm(FS.id+' has changes that are not saved. Leave without saving?'))return;
   if(FS)FS.dirty=false;
-  location.href='/validate?mode='+(FOR_SCRUB?'scrub':'align');
+  location.href='/validate?mode='+(FOR_RUN?'run':FOR_SCRUB?'scrub':'align');
 }
 $('#scrubPick').onchange=async e=>{
   const id=e.target.value;if(!id)return;
@@ -1059,7 +1059,7 @@ $('#sendScrub').onclick=async()=>{
     const r=await fetch('/api/scrub/sketch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);
     st.textContent='Sent: '+S.w+' × '+S.h+' mm, '+S.rects.length+' bridge'+(S.rects.length===1?'':'s')+'.';
-    if(confirm('Sent to the Scrub tab. Go back to it now?'))fsBack();
+    if(confirm(FOR_RUN?'Saved as the Run pattern. Back to Run now?':'Sent to the Scrub tab. Go back to it now?'))fsBack();
   }catch(e){st.textContent='Not sent: '+(e.message||e)}
 };
 $('#backBtn').onclick=fsBack;

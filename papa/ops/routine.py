@@ -108,6 +108,7 @@ class Routine2Runner(RoutineRunner):
     def __init__(self, auto: automod.AutoRunner, scrub: scrubmod.ScrubRunner, machine: Any) -> None:
         super().__init__(auto, scrub, machine)
         self.last_check: dict | None = None
+        self.zlog: list[dict] = []
 
     def start2(self, auto_st: dict, slides: list[dict], ref: str | None, floor: float | None,
                check_fn: Callable[[Callable[[], None]], dict], park_fn: Callable[[], None],
@@ -164,6 +165,93 @@ class Routine2Runner(RoutineRunner):
         self.auto._abort.clear()
         self.last_check = None
         self.status = AutoStatus(running=True, action="run", steps=[Step(n) for n, _ in steps])
+        self.thread = threading.Thread(target=self._run, args=(steps,), daemon=True)
+        self.thread.start()
+        return self.thread
+
+    def start_run(self, auto_fn: Callable[[], dict], jobs: list[tuple[str, dict]], swab_start: int,
+                  zcal_fn: Callable[[], dict], park_fn: Callable[[], None], floor: float | None,
+                  on_grip: Callable[[int], None] | None = None,
+                  extra_problems: list[str] | None = None) -> threading.Thread:
+        """The Run tab: for every job (label, scrub settings), in order: grip a
+        fresh swab (swab_start, then the next), calibrate Z on the load cell
+        with it, scrub, drop the swab in the bin. Park at safe Z at the end.
+        Heights are read again before each move, because every Z calibration
+        resets Z. `on_grip(n)` is told each swab taken (0-based)."""
+        auto_st = auto_fn()
+        bad = list(extra_problems or [])
+        bad += automod.problems(auto_st, self.machine, "grip", None)
+        for m in automod.problems(auto_st, self.machine, "dispose", None):
+            if m not in bad:
+                bad.append(m)
+        if not jobs:
+            bad.append("No slide chosen.")
+        if swab_start + len(jobs) > automod.SWAB_COUNT:
+            bad.append(f"Not enough swabs: {len(jobs)} slides from swab {swab_start + 1} need swabs up to "
+                       f"{swab_start + len(jobs)}, the rack has {automod.SWAB_COUNT}.")
+        for i in range(len(jobs)):
+            n = swab_start + i
+            xy = automod.swab_xy(auto_st, n)
+            if xy is None:
+                bad.append(f"Swab {n + 1} has no position.")
+            elif not self.machine.in_limits(xy[0], xy[1], float(auto_st["pickup"]["z"]) if auto_st.get("pickup") else 0.0):
+                bad.append(f"Swab {n + 1} is outside the machine limits.")
+        plans = []
+        for label, raw in jobs:
+            bad += [f"{label}: {m}" for m in scrubmod.problems(raw, self.machine, None, floor)]
+            sst = scrubmod.merged(raw)
+            plans.append((label, sst, scrubmod.plan(sst)))
+        if bad:
+            raise RoutineError(" ".join(bad))
+        self.zlog = []
+
+        def grip(n: int) -> Callable[[], None]:
+            def go() -> None:
+                a = auto_fn()
+                t = dict(a["pickup"])
+                t["x"], t["y"] = automod.swab_xy(a, n)
+                zs = automod.swab_z(a, n)
+                if zs is not None:
+                    t["z"] = zs
+                for _, f in self.auto.grip_steps({**a, "pickup": t}):
+                    self._check()
+                    f()
+                if on_grip:
+                    on_grip(n)
+            return go
+
+        def zcal(label: str, n: int) -> Callable[[], None]:
+            def go() -> None:
+                r = dict(zcal_fn())
+                r.update(slide=label, swab=n + 1)
+                self.zlog.append(r)
+            return go
+
+        def scrub(sst: dict, plan: dict) -> Callable[[], None]:
+            def go() -> None:
+                try:
+                    self.scrub.execute(sst, plan, self._check, safe_z=float(auto_fn()["safe_z"]))
+                except BaseException:
+                    self.scrub.lift_after_stop()
+                    raise
+            return go
+
+        def dispose() -> None:
+            for _, f in self.auto.dispose_steps(auto_fn()):
+                self._check()
+                f()
+
+        steps: list[tuple[str, Callable[[], None]]] = []
+        for i, (label, sst, plan) in enumerate(plans):
+            n = swab_start + i
+            steps += [(f"{label} · grip swab {n + 1}", grip(n)),
+                      (f"{label} · calibrate Z on the load cell", zcal(label, n)),
+                      (f"{label} · scribe", scrub(sst, plan)),
+                      (f"{label} · swab {n + 1} into the bin", dispose)]
+        steps += [("Park at safe Z", park_fn)]
+        self._abort.clear()
+        self.auto._abort.clear()
+        self.status = AutoStatus(running=True, action="runall", steps=[Step(n) for n, _ in steps])
         self.thread = threading.Thread(target=self._run, args=(steps,), daemon=True)
         self.thread.start()
         return self.thread
