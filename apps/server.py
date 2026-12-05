@@ -7167,6 +7167,8 @@ def run_routine(payload: dict) -> dict:
     fresh one)}. For every slot, in order: grip a fresh swab, calibrate Z on
     the load cell, scribe the slot on its confirmed position, swab into the
     bin. Park at safe Z at the end. Everything is checked before anything moves."""
+    raise HTTPException(423, "Run is switched off until its safety checks are fixed (missed swab, blind Z "
+                             "descent to the load cell, X/Y offset). Nothing moved.")
     hub.require_idle()
     hub.stop_sampler()
     slots = [int(v) for v in (payload.get("slots") or [])]

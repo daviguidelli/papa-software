@@ -548,6 +548,7 @@ def test_simple_run_defaults_to_the_saved_slot_point(homed_cell):
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
 
 
+@pytest.mark.skip(reason="Run switched off until its safety checks are fixed")
 def test_run_routine_grips_then_calibrates_then_scribes_each_slide_with_a_fresh_swab(homed_cell, monkeypatch):
     c = homed_cell
     srv = c.server
