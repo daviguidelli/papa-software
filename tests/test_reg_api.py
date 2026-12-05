@@ -305,9 +305,10 @@ def test_slot_points_on_the_highest_x_highest_y_corner(reg):
     assert reg.get("/api/run/setup").json()["ref"] == "high-x high-y"
 
 
-def test_bridges_move_onto_the_copper_found(reg):
+def test_bridges_move_onto_the_copper_found(reg, monkeypatch):
     """The glass is the area to wipe; the bridges follow the middle of the copper
     the camera found on it (here 0.5 mm along the pattern's x, 0.3 along its y)."""
+    monkeypatch.setenv("PAPA_BRIDGES_FOLLOW_COPPER", "1")
     srv = reg.server
     sc = srv.hub.align_scan
     ot = np.array(NORMS[9])

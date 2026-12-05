@@ -5530,6 +5530,8 @@ def _bridge_shift(k: int, auto: dict | None, sc: dict | None, ot: Any, oa: Any, 
     import numpy as np
 
     br = _slot_settings(k).get("bridges") or []
+    if not os.environ.get("PAPA_BRIDGES_FOLLOW_COPPER"):
+        return None          # bridges sit halfway along the glass (green box) + the operator's nudge
     if not br or not auto or not auto.get("corners4") or sc is None:
         return None
     c4 = _view_to_mm(auto["corners4"], sc)
