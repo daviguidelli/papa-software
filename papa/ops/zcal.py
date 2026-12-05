@@ -109,10 +109,11 @@ def calibrate_z(
     prev_z = printer.position().z
     prev_f = 0.0
     cross: tuple[float, float, float, float] | None = None
+    fine = False
     while travelled < max_travel_mm:
         # Big steps through air, small ones once the swab starts to touch, so
         # the fast approach cannot overshoot into the abort force.
-        step = step_mm if prev_f < SLOW_FROM_N else min(step_mm, FINE_STEP_MM)
+        step = step_mm if (prev_f < SLOW_FROM_N and not fine) else min(step_mm, FINE_STEP_MM)
         printer.move_relative(dz=-step, speed_mm_s=approach_speed_mm_s)
         travelled += step
         steps += 1
@@ -138,6 +139,14 @@ def calibrate_z(
                 "(the same way the swab will), then save. The scale comes out negative if the "
                 "cell reads negative under load, which flips the reading."
             )
+
+        if step > FINE_STEP_MM + 1e-9 and force >= SLOW_FROM_N:
+            # first touch came on a big air step: go back up that step and come
+            # down again in fine steps, so the 1.1 N crossing is measured finely
+            printer.move_relative(dz=step, speed_mm_s=approach_speed_mm_s)
+            travelled -= step
+            fine = True                     # fine steps from here; prev_z, prev_f stay the air reading
+            continue
 
         if force >= target_force_n:
             # Confirm by reading again at this same Z, not by stepping further

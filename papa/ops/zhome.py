@@ -135,6 +135,8 @@ def check(printer: Any, loadcell: Any, lc: dict, zc: dict, sp: dict, st: dict, s
     """Probe the cell with the swab now in the jaws. Z is not changed."""
     ref_z = float(st["ref_z"])
     start_z = ref_z + float(st["probe_start_mm"])
+    if lc.get("z_safe_set") and lc.get("z_safe") is not None and float(lc["z_safe"]) > ref_z:
+        start_z = float(lc["z_safe"])          # the operator's probe start, kept above the contact by Z home
     if printer.position().z < safe_z - 1e-6:
         printer.move(z=safe_z, speed_mm_s=min(float(sp.get("z_lift", 10.0)), 10.0))
     stop()

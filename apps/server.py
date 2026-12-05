@@ -739,20 +739,25 @@ def home(payload: dict | None = None) -> dict:
                 f"Z is not known, so it can't rise to {HOME_LIFT_Z:.0f} mm first. Raise the toolhead by hand "
                 "(or set Z in the Z reference panel), then confirm to home X and Y.")
     if axes and "Z" not in axes and ("X" in axes or "Y" in axes):     # X/Y only: Z must not go down
-        p0 = hub.printer.position()
-        z_before = float(p0.z) if "z" in p0.homed else None
-        _home_watched(" ".join(axes))
-        if z_before is not None:
-            # the printer's homing routine relabels Z as 0 (set_position_z) without moving it:
-            # put back the Z it really is at, so every saved height still means the same place
-            p1 = hub.printer.position()
-            if abs(float(p1.z) - z_before) > 0.01 or "z" not in p1.homed:
-                inner = getattr(hub.printer, "_inner", hub.printer)
-                inner.script(f"SET_KINEMATIC_POSITION Z={z_before:.4f}")
-                _wait_z(z_before)
+        _home_xy_keep_z(" ".join(axes))
     else:
         hub.printer.home(" ".join(axes))
     return position()
+
+
+def _home_xy_keep_z(axes: str = "X Y") -> None:
+    """Home X and/or Y with Z where it is (already lifted), then put Z's value back."""
+    p0 = hub.printer.position()
+    z_before = float(p0.z) if "z" in p0.homed else None
+    _home_watched(axes)
+    if z_before is not None:
+        # the printer's homing routine relabels Z as 0 (set_position_z) without moving it:
+        # put back the Z it really is at, so every saved height still means the same place
+        p1 = hub.printer.position()
+        if abs(float(p1.z) - z_before) > 0.01 or "z" not in p1.homed:
+            inner = getattr(hub.printer, "_inner", hub.printer)
+            inner.script(f"SET_KINEMATIC_POSITION Z={z_before:.4f}")
+            _wait_z(z_before)
 
 
 HOME_Z_DROP_MM = 2.0     # E-stop if Z goes down more than this while X and Y home
@@ -4454,14 +4459,16 @@ def zhome_run(payload: dict | None = None) -> dict:
     p = hub.printer.position()
     if not all(a in p.homed for a in "xyz"):
         raise HTTPException(400, "Home X and Y and set Z first")
-    if framed:
-        # the Z frame from the last Z home is still the one in use (also after a restart
-        # and a Z restore), so start a fixed distance above the cell contact
-        start_z = float(st["ref_z"]) + float(st["probe_start_mm"])
-    else:
+    if lc.get("z_safe_set") and lc.get("z_safe") is not None:
+        # the probe start the operator saved by hand (tip 3-5 mm above the cell): lower there,
+        # then step down slowly
         start_z = float(lc["z_safe"])
+    else:
+        start_z = float(st["ref_z"]) + float(st["probe_start_mm"])
     if start_z < hub.guard.floor or (hub.guard.ceiling is not None and start_z > hub.guard.ceiling):
         raise HTTPException(400, "the probe start Z is outside the Z floor / ceiling")
+    if p.z < HOME_LIFT_Z:                      # travel to the cell at the travel height, never lower
+        hub.printer.move(z=HOME_LIFT_Z, speed_mm_s=min(float(sp.get("z_lift", 10.0)), 10.0))
     try:
         r = zhomemod.probe(hub.printer, hub.loadcell, lc, zc, sp, start_z=start_z)
     except (GripFailed, OverForce) as exc:
@@ -4476,14 +4483,16 @@ def zhome_run(payload: dict | None = None) -> dict:
                              float(st["ref_z"]), r.stepped_z, r.contact_z)
     _wait_z(new_z)
     hub.guard.reset_reference(float(st["ref_z"]) + float(st["up_mm"]))
+    # Z was just redefined: keep the hand-saved probe start the same height above the contact
+    above = start_z - float(r.contact_z)
+    _patch_calibration({"load_cell": {"z_safe": round(float(st["ref_z"]) + above, 3), "z_safe_set": True}})
     ref = hub.guard.ref
     _patch_calibration({"zhome": {"ref": ref, "homed_at": time.time(), "last_check": None,
                                   "first_contact_z_before": round(r.contact_z, 4)}})
     st = _zhome_settings()
     hub.guard.set_floor(zhomemod.floor_z(st))
     _patch_calibration(zhomemod.patch_for(st, hub.cal.raw.get("autonomous"), hub.cal.raw.get("scrub"), ref))
-    safe = zhomemod.absolute(st, "safe_mm") or (float(st["ref_z"]) + 10.0)
-    hub.printer.move(z=safe, speed_mm_s=min(float(sp.get("z_lift", 10.0)), 10.0))
+    hub.printer.move(z=HOME_LIFT_Z, speed_mm_s=min(float(sp.get("z_lift", 10.0)), 10.0))
     return {"contact_z_before": round(r.contact_z, 4), "force_n": round(r.force_n, 3), "steps": r.steps,
             "ref_z": st["ref_z"], "floor": hub.guard.floor, **_zhome_info()}
 
@@ -7133,16 +7142,20 @@ def _run_heights() -> dict:
     beside them but never used here."""
     st = _zhome_settings()
     ref = float(st["ref_z"])
-    names = {"glass": "slide_mm", "pickup": "pickup_mm", "bin": "bin_mm", "safe": "safe_mm"}
+    names = {"glass": "slide_mm", "pickup": "pickup_mm", "bin": "bin_mm"}
     out = {}
     for k, n in names.items():
         off = st.get(n)
         out[k] = {"offset_mm": off, "z": None if off is None else round(ref + float(off), 3),
                   "panel_z": (st.get("abs") or {}).get(n)}
+    out["safe"] = {"offset_mm": None, "z": RUN_SAFE_Z, "panel_z": None, "fixed": True}
     return out
 
 
-def _run_build(slots: list[int], n0: int) -> dict:
+RUN_SAFE_Z = HOME_LIFT_Z      # every move between places in a run happens at this printer Z
+
+
+def _run_build(slots: list[int], swabs: list[int]) -> dict:
     """Everything the Run would do, checked, without moving: heights, the
     swab for each slide (taught XY only, one fixed grip Z), the load cell,
     and every problem that blocks Start."""
@@ -7162,28 +7175,32 @@ def _run_build(slots: list[int], n0: int) -> dict:
     if not checks["load_cell_scaled"]:
         bad.append("Scale the load cell (Manual, Load cell).")
     h = _run_heights()
-    for k, label in (("glass", "glass"), ("pickup", "swab pickup"), ("bin", "bin"), ("safe", "safe travel")):
+    for k, label in (("glass", "glass"), ("pickup", "swab pickup"), ("bin", "bin")):
         if h[k]["z"] is None:
             bad.append(f"Set the {label} height (step 4).")
     if h["safe"]["z"] is not None and any(h[k]["z"] is not None and h[k]["z"] > h["safe"]["z"]
                                           for k in ("glass", "pickup", "bin")):
-        bad.append("The safe height must be above the glass, pickup and bin heights.")
+        bad.append(f"Glass, pickup and bin must all be below the travel height Z {RUN_SAFE_Z:g}.")
     a = _auto_settings()
     sw = list(a.get("swabs") or [])
     if not slots:
         bad.append("Tick at least one confirmed slide (step 3).")
-    if not 1 <= n0 <= automod.SWAB_COUNT:
-        bad.append(f"Swab must be 1 to {automod.SWAB_COUNT}.")
-    elif n0 - 1 + len(slots) > automod.SWAB_COUNT:
-        bad.append(f"Not enough swabs: swabs {n0} to {n0 + len(slots) - 1} needed, the rack has {automod.SWAB_COUNT}.")
+    if slots and len(swabs) != len(slots) - 1:
+        bad.append(f"Choose {len(slots) - 1} swab{'' if len(slots) == 2 else 's'} for slides 2 to {len(slots)} "
+                   "(slide 1 uses the swab in the jaws)." if len(slots) > 1 else "A one-slide run uses no rack swab.")
+    if len(set(swabs)) != len(swabs):
+        bad.append("Each swab can be used once.")
+    if any(not 1 <= n <= automod.SWAB_COUNT for n in swabs):
+        bad.append(f"Swabs are 1 to {automod.SWAB_COUNT}.")
     if not a.get("bin"):
         bad.append("Save the bin position (Setup, Positions & heights).")
     rows, jobs = [], []
     for i, k in enumerate(slots):
-        n = n0 + i
-        own = sw[n - 1] if 0 < n <= len(sw) else None
-        row = {"slot": k, "swab": n, "swab_xy": [own["x"], own["y"]] if own else None, "problem": None}
-        if not own:
+        n = None if i == 0 else (swabs[i - 1] if i - 1 < len(swabs) else None)
+        own = sw[n - 1] if n and 0 < n <= len(sw) else None
+        row = {"slot": k, "swab": n, "in_jaws": i == 0, "swab_xy": [own["x"], own["y"]] if own else None,
+               "problem": None}
+        if n and not own:
             row["problem"] = f"swab {n} has no saved position"
             bad.append(f"Swab {n} has no saved X Y (Setup, Positions & heights).")
         try:
@@ -7201,7 +7218,8 @@ def _run_build(slots: list[int], n0: int) -> dict:
     return {"ready": not bad, "problems": bad, "checks": checks, "heights": h, "slides": rows,
             "load_cell": {"x": lc.get("x"), "y": lc.get("y"), "set": bool(lc.get("xy_set"))},
             "bin": [a["bin"]["x"], a["bin"]["y"]] if a.get("bin") else None,
-            "next_swab": _run_next_swab(), "_jobs": jobs}
+            "swabs_taught": [i + 1 for i, w in enumerate(sw[:automod.SWAB_COUNT]) if w],
+            "safe_z": RUN_SAFE_Z, "_jobs": jobs}
 
 
 def _run_slots_arg(v) -> list[int]:
@@ -7211,8 +7229,8 @@ def _run_slots_arg(v) -> list[int]:
 
 
 @app.get("/api/run/preview")
-def run_preview(slots: str = "", swab: int | None = None) -> dict:
-    b = _run_build(_run_slots_arg(slots), int(swab or _run_next_swab()))
+def run_preview(slots: str = "", swabs: str = "") -> dict:
+    b = _run_build(_run_slots_arg(slots), _run_slots_arg(swabs))
     b.pop("_jobs")
     return b
 
@@ -7228,9 +7246,7 @@ def run_lc_above(payload: dict | None = None) -> dict:
     p = hub.printer.position()
     if not all(a in p.homed for a in "xyz"):
         raise HTTPException(400, "Home X and Y and restore Z first: the head must be able to rise before it moves.")
-    safe = _run_heights()["safe"]["z"] or _auto_settings().get("safe_z")
-    if safe is None:
-        raise HTTPException(400, "Set the safe travel height first.")
+    safe = RUN_SAFE_Z
     if p.z < float(safe):
         hub.printer.move(z=float(safe), speed_mm_s=min(float(hub.machine.speeds.get("z_lift", 10.0)), 10.0))
     hub.printer.move(x=float(lc["x"]), y=float(lc["y"]), speed_mm_s=30.0)
@@ -7248,13 +7264,13 @@ def run_routine(payload: dict) -> dict:
     hub.require_idle()
     hub.stop_sampler()
     slots = _run_slots_arg(payload.get("slots"))
-    n0 = int(payload.get("swab") or _run_next_swab())
-    b = _run_build(slots, n0)
+    swabs = _run_slots_arg(payload.get("swabs"))
+    b = _run_build(slots, swabs)
     if not b["ready"]:
         raise HTTPException(400, " ".join(b["problems"]))
     _loadcell_alive()
     h = b["heights"]
-    safe = float(h["safe"]["z"])
+    safe = RUN_SAFE_Z
     a = dict(_auto_settings())
     a["pickup"] = {**(a.get("pickup") or {"x": 0.0, "y": 0.0}), "z": h["pickup"]["z"]}
     a["bin"] = {**a["bin"], "z": h["bin"]["z"]}
@@ -7274,11 +7290,11 @@ def run_routine(payload: dict) -> dict:
 
     try:
         hub.thread = hub.routine2.start_many(a, jobs, None, hub.guard.floor, check_fn,
-                                             lambda: zhomemod.park(hub.printer, safe), n0 - 1,
-                                             None, action="routine3x3")
+                                             lambda: zhomemod.park(hub.printer, safe), 0, None,
+                                             action="routine3x3", swab_list=[n - 1 for n in swabs],
+                                             end_steps=[("Home X and Y (at the travel height)", _home_xy_keep_z)])
     except (routinemod.RoutineError, scrubmod.ScrubError) as exc:
         raise HTTPException(400, str(exc)) from exc
-    _patch_calibration({"run": {**(hub.cal.raw.get("run") or {}), "next_swab": min(automod.SWAB_COUNT, n0 + len(slots))}})
     return run_routine_status()
 
 
