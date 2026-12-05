@@ -123,7 +123,7 @@
         <button id="scale" class="gold">Calibrate scale</button>
         <button id="saveScale" hidden>Save</button>
       </div>
-      <p class="note" id="scaleNote">Two steps, both save by themselves. 1) Cell empty: <b>Tare</b>. 2) Press a known mass DOWN on the cell, type its grams, <b>Calibrate scale</b>. Do this once; it is remembered across restarts. Every Z home and check also tares by itself.</p>
+      <p class="note" id="scaleNote">Two steps, both save by themselves. 1) Cell empty: <b>Tare</b>. 2) Press a known mass DOWN on the cell, type its grams, <b>Calibrate scale</b>. Use a 200 to 500 g mass resting on the same spot the swab presses, hard on hard. A light mass reads low because of friction. Takes a few seconds, once; it is remembered across restarts. Every Z home and check also tares by itself.</p>
     </div></details>
 
     <details class="card fold" id="f-where"><summary><span class="label">Where is the load cell</span></summary><div class="fold-body">
@@ -1346,7 +1346,7 @@ $('#tare').onclick=()=>run('tare',async()=>{const r=await post('/api/loadcell/ta
 $('#scale').onclick=()=>run('scale',async()=>{
   const g=+$('#kw').value;if(!(g>0))throw new Error('Enter the known weight in grams');
   const r=await post('/api/loadcell/calibrate',{grams:g});S.scaled=r.scale_counts_per_g;
-  $('#scaleNote').textContent=`Saved: ${fmt(S.scaled,4)} counts per gram, tare ${r.tare_counts}. The cell now reads ${fmt(r.newtons_now,3)} N with the mass on it (should be about ${fmt(g*0.00980665,3)} N). Remove the mass: it should read about 0.000 N.`;
+  $('#scaleNote').textContent=`Saved: ${fmt(S.scaled,4)} counts per gram, tare ${r.tare_counts}. The cell now reads ${fmt(r.newtons_now,3)} N with the mass on it (should be about ${fmt(g*0.00980665,3)} N). No need to re-tare: every Z home zeroes itself.`+(r.warning?' ⚠ '+r.warning:'');
   liveReset()});
 $('#capXY').onclick=()=>run('load cell XY captured',async()=>{await post('/api/loadcell/position',{capture_xy:true});await loadCal()});
 $('#goXY').onclick=()=>run('go to load cell XY',async()=>{const l=lcCal();if(!l.xy_set)throw new Error('Capture the load cell XY first');setPos(await post('/api/machine/move',{x:l.x,y:l.y,speed_mm_s:+$('#fxy').value}))});

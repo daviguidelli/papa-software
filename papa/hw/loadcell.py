@@ -116,10 +116,25 @@ class HX711LoadCell:
         self.offset = int(statistics.median(self.read_counts() for _ in range(samples)))
         return self.offset
 
-    def calibrate_with_known_weight(self, grams_known: float, samples: int = 20) -> float:
+    def calibrate_with_known_weight(self, grams_known: float, samples: int = 20,
+                                    max_s: float = 8.0, window: int = 15, tol_frac: float = 0.01) -> float:
+        """Scale from a mass that is already on the cell. Reads until the last
+        `window` readings agree within tol_frac of the signal (or max_s runs
+        out), then uses their median, so it takes seconds, not a minute, and
+        never measures a reading that is still moving. `steady` says which."""
         if grams_known <= 0:
             raise ValueError("known weight must be positive")
-        raw = statistics.median(self.read_counts() for _ in range(samples))
+        t0, reads = time.monotonic(), []
+        self.steady = False
+        while time.monotonic() - t0 < max_s:
+            reads.append(self.read_counts())
+            if len(reads) >= window:
+                w = reads[-window:]
+                signal = abs(statistics.median(w) - self.offset)
+                if max(w) - min(w) <= max(50.0, tol_frac * signal):
+                    self.steady = True
+                    break
+        raw = statistics.median(reads[-window:])
         self.scale = (raw - self.offset) / grams_known
         self.scaled = True
         return self.scale

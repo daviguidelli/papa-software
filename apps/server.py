@@ -1132,8 +1132,14 @@ def loadcell_calibrate(payload: dict) -> dict:
     if abs(sc) < 1e-6:
         raise HTTPException(400, "No change in the reading: is the mass on the cell, and was the cell tared empty first?")
     _patch_calibration({"load_cell": {"tare_counts": int(getattr(lc, "offset", 0)), "scale_counts_per_g": float(sc)}})
-    return {"scale_counts_per_g": sc, "tare_counts": int(getattr(lc, "offset", 0)), "saved": True,
-            "newtons_now": round(lc.newtons(), 3)}
+    steady = bool(getattr(lc, "steady", True))
+    expect = round(g * 0.00980665, 3)
+    out = {"scale_counts_per_g": sc, "tare_counts": int(getattr(lc, "offset", 0)), "saved": True,
+           "newtons_now": round(lc.newtons(), 3), "expected_n": expect, "steady": steady}
+    if not steady:
+        out["warning"] = ("The reading was still moving, so this scale is rough. Check nothing else is "
+                          "touching the cell, use a heavier mass (200 to 500 g) and calibrate again.")
+    return out
 
 
 @app.post("/api/loadcell/position")
