@@ -227,3 +227,39 @@ def find_red_mark(rgb: np.ndarray, ppm: float, bounds_mm: tuple[float, float, fl
         if d <= radius_mm and (best_d is None or d < best_d):
             best, best_d = p, d
     return None if best is None else [round(best[0], 4), round(best[1], 4)]
+
+
+def line_pattern(rgb: np.ndarray, ppm: float, max_tilt_deg: float = 6.0) -> tuple[float, float]:
+    """How strongly a picture of the glass shows the comb's evenly spaced lines,
+    whatever their colour or the glare: (score 0..1, line spacing mm). Arrays
+    score about 0.45-0.6 at about 2.4 mm spacing; empty mounts about 0.1."""
+    import cv2
+
+    g = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    g = cv2.createCLAHE(2.0, (4, 4)).apply(g).astype(np.float32)
+    H, W = g.shape
+    m = int(round(3 * ppm))
+    best = (0.0, 0.0)
+    if H <= 2 * m + 8 or W <= 2 * m + 8:
+        return best
+    for a in np.arange(-max_tilt_deg, max_tilt_deg + 1e-9, 0.5):
+        M = cv2.getRotationMatrix2D((W / 2, H / 2), float(a), 1.0)
+        r = cv2.warpAffine(g, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+        prof = r[m:-m, m:-m].mean(1)
+        n = max(3, int(6 * ppm))
+        prof = prof - np.convolve(prof, np.ones(n) / n, mode="same")
+        prof = prof[m:-m]
+        if len(prof) < 16:
+            continue
+        F = np.abs(np.fft.rfft(prof * np.hanning(len(prof)))) ** 2
+        f = np.fft.rfftfreq(len(prof), 1.0 / ppm)
+        band = (f > 1 / 3.6) & (f < 1 / 1.8)
+        tot = (f > 1 / 12) & (f < 2.0)
+        if not band.any():
+            continue
+        i = int(np.argmax(np.where(band, F, 0)))
+        sc = float(F[i] / max(F[tot].sum(), 1e-9))
+        if sc > best[0]:
+            best = (sc, float(1 / f[i]))
+    return best
+

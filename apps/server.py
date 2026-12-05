@@ -5799,6 +5799,25 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
                 rec["note"] = "red mark not seen: glass placed at the saved point, turned like the copper"
             return rec
     if img is not None:
+        # the copper outline was not found (glare, odd colour): look for the comb's evenly
+        # spaced lines inside where the glass should be; the glass is then taken at its
+        # saved point (or the red mark), unturned
+        try:
+            g0, g1 = th_mm.min(0) - 2.0, th_mm.max(0) + 2.0
+            gimg = _mm_image(sc, g0[0], g0[1], g1[0], g1[1], 10.0)
+            score, pitch = combmod.line_pattern(gimg, 10.0) if gimg is not None else (0.0, 0.0)
+        except Exception:                                    # noqa: BLE001
+            score, pitch = 0.0, 0.0
+        if score >= 0.3 and 2.0 <= pitch <= 3.2:
+            ref_pt = np.asarray(mark, float) if mark is not None else ot.copy()
+            to_px = lambda mm_: _mm_to_view([mm_], sc)[0].round(2).tolist()
+            rec = {**tag, "bl": to_px(ref_pt), "tr": to_px(ref_pt + (th_mm[2] - ot)), "confidence": round(0.5 * score / 0.6, 3),
+                   "method": "line pattern", "pattern_score": round(score, 2), "pitch_mm": round(pitch, 2),
+                   "note": f"array seen by its line pattern ({pitch:.1f} mm lines); the copper outline was not "
+                           "found, so turn and shift are not measured: check it in the view"}
+            if mark is not None:
+                rec["mark"] = to_px(mark)
+            return rec
         note = f"copper not recognised here ({why_not or 'nothing like an array'})"
         if mark is not None:
             note += "; a red mark was seen near the slot point"
@@ -6947,6 +6966,9 @@ def _run_find_summary() -> list[dict]:
                     item["shift_mm"] = round(max(float(item.get("shift_mm") or 0), d), 2)
                 else:
                     item["warnings"].append(f"copper only partly seen ({size[0]:.0f} x {size[1]:.0f} mm): check this one")
+            elif m and not a.get("corners4"):
+                item["warnings"].append("found by its line pattern only (glare or odd colour): turn and shift "
+                                        "not measured, the saved slot point is used")
         except Exception:  # noqa: BLE001
             pass
         out.append(item)
