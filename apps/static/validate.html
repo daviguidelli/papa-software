@@ -328,6 +328,7 @@
         <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
           <label class="rgInl">Swab <input type="number" id="smSwab" min="1" max="24" value="1" style="width:64px"></label>
           <label class="rgInl">on substrate <input type="number" id="smSlot" min="1" max="9" value="1" style="width:64px"></label>
+          <label class="rgInl">position from <select id="smPos"><option value="slot" selected>saved slot point (Calibrate)</option><option value="camera">the camera's found array</option></select></label>
           <button class="gold" id="smRun">Run: calibrate Z, grab swab, scrub</button>
           <button class="danger" id="smStop">Stop</button>
         </div>
@@ -2967,9 +2968,10 @@ async function smPoll(){try{const s=await api('/api/run/status');const r=s.routi
   if(r.steps&&r.action==='run'){$('#smSteps').innerHTML=r.steps.map(st=>`<span style="color:${st.state==='done'?'#5ad65a':st.state==='running'?'#3cc8e6':st.state==='failed'?'#ff6b6b':'#888'}">${st.state==='done'?'✓':st.state==='running'?'▶':st.state==='failed'?'✗':'·'} ${esc(st.name)}</span>`).join('<br>')+(r.error?`<br><span style="color:#ff6b6b">⚠ ${esc(r.error)}</span>`:r.finished?'<br><b style="color:#5ad65a">Done.</b>':'');}
   clearTimeout(SM.timer);if(r.running)SM.timer=setTimeout(smPoll,700)}catch(e){}}
 $('#smRun').onclick=()=>{const k=+$('#smSlot').value,n=+$('#smSwab').value;
-  if(!confirm(`Run on substrate ${k} with swab ${n}?\n\n1. Calibrate Z on the load cell (the tip must be 3-5 mm above it now)\n2. Grab swab ${n}\n3. Scrub substrate ${k}\n4. Rise to the safe height\n\nKeep a hand near E-STOP.`))return;
-  run('Run started',async()=>{try{await post('/api/run/one',{slot:k,swab:n})}
-    catch(e){if(/Check it, then press Run again/.test(e.message||'')&&confirm((e.message||'')+'\n\nUse this array anyway?'))await post('/api/run/one',{slot:k,swab:n,use_anyway:true});else throw e}
+  if(!confirm(`Run on substrate ${k} with swab ${n}?\n\n1. Calibrate Z on the load cell (the tip must be 3-5 mm above it now)\n2. Grab swab ${n}\n3. Scrub substrate ${k} at ${$('#smPos').value==='slot'?'its saved slot point':'the array the camera found'}\n4. Rise to the safe height\n\nKeep a hand near E-STOP.`))return;
+  const pos=$('#smPos').value;
+  run('Run started',async()=>{try{await post('/api/run/one',{slot:k,swab:n,position:pos})}
+    catch(e){if(/Check it, then press Run again/.test(e.message||'')&&confirm((e.message||'')+'\n\nUse this array anyway?'))await post('/api/run/one',{slot:k,swab:n,position:pos,use_anyway:true});else throw e}
     smPoll()})};
 $('#smStop').onclick=()=>run('Stop',async()=>{await post('/api/run/stop',{});smPoll()});
 async function smLoad(){try{SM.find=await api('/api/run/find')}catch(e){}smPaint();smPoll()}

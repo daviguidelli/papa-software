@@ -7017,17 +7017,23 @@ def run_one(payload: dict) -> dict:
     z = zhomemod.absolute(st, "slide_mm")
     if z is None:
         raise HTTPException(400, "Set the glass height first (Calibrate, Heights).")
-    r = _reg_slot(k, cell=cell)
-    m = r.get("measure")
-    summ = next((x for x in _run_find_summary() if x["slot"] == k), {})
-    if not m:
-        raise HTTPException(409, f"Substrate {k}: no array found on the last photo. Press 'Find arrays' "
-                                 "with a substrate in that slot.")
-    if (summ.get("warnings") or r.get("status") == "flagged") and not payload.get("use_anyway"):
-        raise HTTPException(409, f"Substrate {k}: " + "; ".join(summ.get("warnings") or ["outside the limits"])
-                            + ". Check it, then press Run again to use it anyway.")
-    s = regmod.corrected_settings(_shifted_bridges(_slot_settings(k), r.get("bridge_shift_mm")), cell["corner"],
-                                  m["origin_actual"], m["theta_deg"], hub.machine.axes, float(z), _reg_ref())
+    use_camera = str(payload.get("position") or "slot") == "camera"
+    if use_camera:
+        r = _reg_slot(k, cell=cell)
+        m = r.get("measure")
+        summ = next((x for x in _run_find_summary() if x["slot"] == k), {})
+        if not m:
+            raise HTTPException(409, f"Substrate {k}: no array found on the last photo. Press 'Find arrays' "
+                                     "with a substrate in that slot.")
+        if (summ.get("warnings") or r.get("status") == "flagged") and not payload.get("use_anyway"):
+            raise HTTPException(409, f"Substrate {k}: " + "; ".join(summ.get("warnings") or ["outside the limits"])
+                                + ". Check it, then press Run again to use it anyway.")
+        s = regmod.corrected_settings(_shifted_bridges(_slot_settings(k), r.get("bridge_shift_mm")), cell["corner"],
+                                      m["origin_actual"], m["theta_deg"], hub.machine.axes, float(z), _reg_ref())
+    else:
+        # the saved slot point (Calibrate) is where the glass corner is: the scrub goes exactly there, unturned
+        s = regmod.corrected_settings(_slot_settings(k), cell["corner"], cell["corner"], 0.0,
+                                      hub.machine.axes, float(z), _reg_ref())
     safe = float(zhomemod.absolute(st, "safe_mm") or _auto_settings().get("safe_z") or 0)
     before = []
     if payload.get("calibrate", True):

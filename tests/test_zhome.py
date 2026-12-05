@@ -513,7 +513,7 @@ def test_simple_run_calibrates_on_the_cell_then_grips_swab_n_and_scrubs_slot_k(h
                  "measure": {"dx": 0.3, "dy": 0.0, "theta_deg": 0.0, "origin_actual": o, "size": 1.0}}
         return r
     monkeypatch.setattr(srv, "_reg_slot", fake)
-    r = c.post("/api/run/one", json={"slot": 1, "swab": 1})
+    r = c.post("/api/run/one", json={"slot": 1, "swab": 1, "position": "camera"})
     assert r.status_code == 200, r.text
     s = wait2(c)
     assert s["finished"] and not s["error"], s
@@ -529,6 +529,19 @@ def test_simple_run_calibrates_on_the_cell_then_grips_swab_n_and_scrubs_slot_k(h
     monkeypatch.setattr(srv, "_reg_slot", turned)
     assert any("turned" in w for w in next(x for x in srv._run_find_summary() if x["slot"] == 1)["warnings"])
     c.post("/api/run/lc-over")
-    r = c.post("/api/run/one", json={"slot": 1, "swab": 2})
+    r = c.post("/api/run/one", json={"slot": 1, "swab": 2, "position": "camera"})
     assert r.status_code == 409 and "turned" in r.text
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+
+
+def test_simple_run_defaults_to_the_saved_slot_point(homed_cell):
+    c = homed_cell
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+    c.post("/api/routine3x3/slot-corner", json={"slot": 1, "x": 205.673, "y": 90.079})
+    c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
+    assert c.post("/api/run/lc-over").status_code == 200
+    r = c.post("/api/run/one", json={"slot": 1, "swab": 1})          # no camera find needed
+    assert r.status_code == 200, r.text
+    s = wait2(c)
+    assert s["finished"] and not s["error"], s
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
