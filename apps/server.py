@@ -739,7 +739,17 @@ def home(payload: dict | None = None) -> dict:
                 f"Z is not known, so it can't rise to {HOME_LIFT_Z:.0f} mm first. Raise the toolhead by hand "
                 "(or set Z in the Z reference panel), then confirm to home X and Y.")
     if axes and "Z" not in axes and ("X" in axes or "Y" in axes):     # X/Y only: Z must not go down
+        p0 = hub.printer.position()
+        z_before = float(p0.z) if "z" in p0.homed else None
         _home_watched(" ".join(axes))
+        if z_before is not None:
+            # the printer's homing routine relabels Z as 0 (set_position_z) without moving it:
+            # put back the Z it really is at, so every saved height still means the same place
+            p1 = hub.printer.position()
+            if abs(float(p1.z) - z_before) > 0.01 or "z" not in p1.homed:
+                inner = getattr(hub.printer, "_inner", hub.printer)
+                inner.script(f"SET_KINEMATIC_POSITION Z={z_before:.4f}")
+                _wait_z(z_before)
     else:
         hub.printer.home(" ".join(axes))
     return position()
@@ -767,12 +777,18 @@ def _home_watched(axes: str) -> None:
 
     t = threading.Thread(target=go, daemon=True)
     t.start()
-    t0, low = time.time(), z0
+    t0, low, prev, tp = time.time(), z0, z0, time.time()
     while t.is_alive():
         try:
             z = float(live())
         except Exception:  # noqa: BLE001  (a missed reading is not a reason to stop)
             z = low
+        now = time.time()
+        # a jump no motor can make (the routine relabelling Z, e.g. set_position_z: 0) is not a
+        # move: watch from the new number instead of stopping
+        if abs(z - prev) > max(5.0, 60.0 * (now - tp)):
+            z0 = z
+        prev, tp = z, now
         low = min(low, z)
         if z < z0 - HOME_Z_DROP_MM or time.time() - t0 > 180:
             try:
@@ -787,6 +803,8 @@ def _home_watched(axes: str) -> None:
         z = float(live())
     except Exception:  # noqa: BLE001
         z = z0
+    if abs(z - prev) > 5.0:                  # relabelled at the very end: not a move
+        z0 = z
     if z < z0 - HOME_Z_DROP_MM:
         hub.printer.emergency_stop()
         raise HTTPException(409, f"EMERGENCY STOP: Z ended at {z:.1f} mm after homing, down from {z0:.1f}. "

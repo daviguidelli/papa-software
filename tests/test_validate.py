@@ -603,8 +603,11 @@ def test_home_xy_emergency_stops_if_the_printer_lowers_z(api, monkeypatch):
     orig = inner.home
 
     def bad_home(axes=""):
+        import time as _t
         orig(axes)
-        inner.z = 20.0                      # the printer's routine drops Z
+        for _ in range(40):                 # the printer's routine drives Z down at ~15 mm/s
+            inner.z -= 0.5
+            _t.sleep(0.03)
 
     monkeypatch.setattr(inner, "home", bad_home)
     stopped = []
@@ -614,3 +617,24 @@ def test_home_xy_emergency_stops_if_the_printer_lowers_z(api, monkeypatch):
     monkeypatch.setattr(inner, "home", orig)
     inner.z = 160.0
     assert api.post("/api/machine/home", json={"axes": "X Y"}).status_code == 200
+
+
+def test_home_xy_keeps_z_when_the_printer_relabels_it(api, monkeypatch):
+    """The SV08 homing routine has set_position_z: 0 (Z relabelled, not moved):
+    no false E-stop, and Z is put back to what it really was."""
+    from apps import server as srv
+    pr = srv.hub.printer
+    inner = getattr(pr, "_inner", pr)
+    inner.script("SET_KINEMATIC_POSITION Z=160")
+    orig = inner.home
+
+    def relabel(axes=""):
+        orig(axes)
+        inner.z = 0.0                       # relabelled, the head did not move
+
+    monkeypatch.setattr(inner, "home", relabel)
+    stopped = []
+    monkeypatch.setattr(inner, "emergency_stop", lambda: stopped.append(1))
+    r = api.post("/api/machine/home", json={"axes": "X Y"})
+    assert r.status_code == 200, r.text
+    assert not stopped and r.json()["z"] == pytest.approx(160.0)
