@@ -245,21 +245,29 @@ def line_pattern(rgb: np.ndarray, ppm: float, max_tilt_deg: float = 6.0) -> tupl
     for a in np.arange(-max_tilt_deg, max_tilt_deg + 1e-9, 0.5):
         M = cv2.getRotationMatrix2D((W / 2, H / 2), float(a), 1.0)
         r = cv2.warpAffine(g, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
-        prof = r[m:-m, m:-m].mean(1)
-        n = max(3, int(6 * ppm))
-        prof = prof - np.convolve(prof, np.ones(n) / n, mode="same")
-        prof = prof[m:-m]
-        if len(prof) < 16:
-            continue
-        F = np.abs(np.fft.rfft(prof * np.hanning(len(prof)))) ** 2
-        f = np.fft.rfftfreq(len(prof), 1.0 / ppm)
-        band = (f > 1 / 3.6) & (f < 1 / 1.8)
-        tot = (f > 1 / 12) & (f < 2.0)
-        if not band.any():
-            continue
-        i = int(np.argmax(np.where(band, F, 0)))
-        sc = float(F[i] / max(F[tot].sum(), 1e-9))
-        if sc > best[0]:
-            best = (sc, float(1 / f[i]))
+        core = r[m:-m, m:-m]
+        cw = core.shape[1]
+        # the whole width, and three overlapping strips: glare washing out one side
+        # must not hide the lines on the other
+        parts = [core] + [core[:, int(a_ * cw):int((a_ + 0.45) * cw)] for a_ in (0.0, 0.275, 0.55)]
+        for part in parts:
+            if part.shape[1] < 4:
+                continue
+            prof = part.mean(1)
+            n = max(3, int(6 * ppm))
+            prof = prof - np.convolve(prof, np.ones(n) / n, mode="same")
+            prof = prof[m:-m]
+            if len(prof) < 16:
+                continue
+            F = np.abs(np.fft.rfft(prof * np.hanning(len(prof)))) ** 2
+            f = np.fft.rfftfreq(len(prof), 1.0 / ppm)
+            band = (f > 1 / 3.6) & (f < 1 / 1.8)
+            tot = (f > 1 / 12) & (f < 2.0)
+            if not band.any():
+                continue
+            i = int(np.argmax(np.where(band, F, 0)))
+            sc = float(F[i] / max(F[tot].sum(), 1e-9))
+            if sc > best[0]:
+                best = (sc, float(1 / f[i]))
     return best
 

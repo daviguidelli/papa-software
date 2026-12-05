@@ -5808,7 +5808,7 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
             score, pitch = combmod.line_pattern(gimg, 10.0) if gimg is not None else (0.0, 0.0)
         except Exception:                                    # noqa: BLE001
             score, pitch = 0.0, 0.0
-        if score >= 0.3 and 2.0 <= pitch <= 3.2:
+        if score >= 0.3 and 2.1 <= pitch <= 3.0:
             ref_pt = np.asarray(mark, float) if mark is not None else ot.copy()
             to_px = lambda mm_: _mm_to_view([mm_], sc)[0].round(2).tolist()
             rec = {**tag, "bl": to_px(ref_pt), "tr": to_px(ref_pt + (th_mm[2] - ot)), "confidence": round(0.5 * score / 0.6, 3),
