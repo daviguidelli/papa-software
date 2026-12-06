@@ -5773,7 +5773,9 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
             comb, why_not = None, f"error: {exc}"
         try:
             # the red pen mark at the glass corner, near where the slot point is
-            mark = combmod.find_red_mark(img, ppm, (lo[0], lo[1], hi[0], hi[1]), expect_mm=ot, radius_mm=8.0)
+            # the glass corner sits in the pocket corner, within a few mm of the slot point:
+            # a red speck further away (on the mount, a screw) is not the glass corner
+            mark = combmod.find_red_mark(img, ppm, (lo[0], lo[1], hi[0], hi[1]), expect_mm=ot, radius_mm=3.5)
         except Exception:                                    # noqa: BLE001
             mark = None
     if comb is None and img is not None:
@@ -5817,6 +5819,10 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
             # the glass corner: the red mark if the camera sees it; else, when the copper was
             # seen whole, the glass centred on the copper (it is printed in the middle of the
             # glass); else the saved point
+            if mark is not None and not comb.get("assumed_full"):
+                from_copper = centre - regmod.rot(theta) @ (c_mm - ot)
+                if float(np.linalg.norm(np.asarray(mark, float) - from_copper)) > 2.5:
+                    mark = None                              # disagrees with the copper: not the corner
             if mark is not None:
                 ref_pt = np.asarray(mark, float)
             elif not comb.get("assumed_full"):
