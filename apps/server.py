@@ -7328,8 +7328,10 @@ def _run_build(slots: list[int], swabs: list[int]) -> dict:
             bad.append(f"Swab {n} has no saved X Y (Setup, Positions & heights).")
         try:
             sc_ = _slot_scrub(k)
-            if h["glass"]["z"] is not None:
-                sc_["start"] = {**sc_["start"], "z": h["glass"]["z"], "ref": None}
+            gz, own_z = _slot_glass_z(k)
+            if gz is not None:
+                sc_["start"] = {**sc_["start"], "z": gz, "ref": None}
+            row["glass_z"], row["glass_own"] = gz, own_z
             row["start_xy"] = [sc_["start"]["x"], sc_["start"]["y"]]
             row["turn_deg"] = sc_.get("rotation_deg")
             jobs.append((f"slide {k}", sc_))
@@ -7343,6 +7345,79 @@ def _run_build(slots: list[int], swabs: list[int]) -> dict:
             "bin": [a["bin"]["x"], a["bin"]["y"]] if a.get("bin") else None,
             "swabs_taught": [i + 1 for i, w in enumerate(sw[:automod.SWAB_COUNT]) if w],
             "safe_z": RUN_SAFE_Z, "slide_nudge": list(_slide_nudge()), "_jobs": jobs}
+
+
+def _slot_glass_offsets() -> dict[str, float]:
+    return {str(k): float(v) for k, v in ((hub.cal.raw.get("run") or {}).get("slot_glass_mm") or {}).items()}
+
+
+def _slot_glass_z(k: int) -> tuple[float | None, bool]:
+    """Slide k's glass height: its own (measured once, mm above the load-cell
+    contact) if saved, else the shared glass height."""
+    st = _zhome_settings()
+    own = _slot_glass_offsets().get(str(int(k)))
+    if own is not None:
+        return round(float(st["ref_z"]) + own, 3), True
+    return _run_heights()["glass"]["z"], False
+
+
+@app.get("/api/run/slot-glass")
+def run_slot_glass_get() -> dict:
+    st = _zhome_settings()
+    ref = float(st["ref_z"])
+    own = _slot_glass_offsets()
+    return {"shared_offset_mm": st.get("slide_mm"), "ref_z": ref,
+            "slots": [{"slot": k, "offset_mm": own.get(str(k)),
+                       "z": round(ref + own[str(k)], 3) if str(k) in own else None} for k in range(1, 10)]}
+
+
+@app.post("/api/run/slot-glass")
+def run_slot_glass(payload: dict) -> dict:
+    """{slot, capture: true} saves the current Z as slide k's glass height (swab
+    just touching its glass), kept as mm above the load-cell contact so it stays
+    right after every Z home. {slot, clear: true} goes back to the shared height."""
+    hub.require_idle()
+    k = int(payload.get("slot") or 0)
+    if not 1 <= k <= 9:
+        raise HTTPException(400, "Slot 1 to 9.")
+    st = _zhome_settings()
+    if not (st.get("ref") is not None and st.get("ref") == hub.guard.ref):
+        raise HTTPException(400, "Home Z on the load cell first (Run, step 1): the height is kept relative to it.")
+    own = _slot_glass_offsets()
+    if payload.get("clear"):
+        own.pop(str(k), None)
+    else:
+        p = hub.printer.position()
+        if "z" not in p.homed:
+            raise HTTPException(400, "Z is not known.")
+        off = round(float(p.z) - float(st["ref_z"]), 3)
+        shared = st.get("slide_mm")
+        if shared is not None and abs(off - float(shared)) > 5.0:
+            raise HTTPException(400, f"That is {off - float(shared):+.2f} mm from the shared glass height: "
+                                     "more than 5 mm off, so it is probably not the glass. Not saved.")
+        own[str(k)] = off
+    _patch_calibration({"run": {**(hub.cal.raw.get("run") or {}), "slot_glass_mm": own}})
+    return run_slot_glass_get()
+
+
+@app.post("/api/run/slot-above")
+def run_slot_above(payload: dict) -> dict:
+    """Go above slide k's first scribing point at the travel height (Z only rises,
+    then X Y), so it can be lowered by hand onto its glass."""
+    hub.require_idle()
+    k = int(payload.get("slot") or 0)
+    p = hub.printer.position()
+    if not all(a in p.homed for a in "xyz"):
+        raise HTTPException(400, "Home X and Y and restore Z first.")
+    t = run_toolpath(k)
+    st = scrubmod.merged(_slot_scrub(k))
+    lx, ly = t["plan"]["start"]
+    x, y = to_machine(hub.machine.axes, float(st["start"]["x"]), float(st["start"]["y"]), lx, ly,
+                      float(st.get("rotation_deg") or 0.0))
+    if p.z < RUN_SAFE_Z:
+        hub.printer.move(z=RUN_SAFE_Z, speed_mm_s=min(float(hub.machine.speeds.get("z_lift", 10.0)), 10.0))
+    hub.printer.move(x=x, y=y, speed_mm_s=30.0)
+    return position()
 
 
 def _run_slots_arg(v) -> list[int]:

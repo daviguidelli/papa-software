@@ -625,3 +625,27 @@ def test_run_toolpath_shows_the_slide_path_and_where_it_lands(homed_cell):
     assert j["plan"]["start"] == [0.0, 8.0], "bottom-left first"
     assert "x" in j["machine_start"] and j["swab_mm"] > 0
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+
+
+def test_each_slide_can_have_its_own_glass_height(homed_cell):
+    c = homed_cell
+    srv = c.server
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+    c.post("/api/routine3x3/slot-corner", json={"slot": 1, "x": 205.673, "y": 90.079})
+    c.post("/api/routine3x3/slot-corner", json={"slot": 2, "x": 150.0, "y": 90.0})
+    c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
+    assert c.post("/api/run/slot-glass", json={"slot": 2, "capture": True}).status_code == 400   # Z not homed on the cell yet
+    assert c.post("/api/zhome/run").status_code == 200
+    assert c.post("/api/run/slot-above", json={"slot": 2}).status_code == 200
+    assert c.get("/api/machine/position").json()["z"] >= 150.0 - 1e-6
+    c.post("/api/machine/move", json={"z": 47.6, "speed_mm_s": 10})      # 0.4 mm below the shared glass (48)
+    j = c.post("/api/run/slot-glass", json={"slot": 2, "capture": True}).json()
+    assert j["slots"][1]["offset_mm"] == pytest.approx(47.6 - 50.0) and j["slots"][0]["offset_mm"] is None
+    srv.hub.loadcell.contact_z = 50.0
+    pv = c.get("/api/run/preview?slots=1,2&swabs=").json()
+    z = {r["slot"]: (r["glass_z"], r["glass_own"]) for r in pv["slides"]}
+    assert z[1] == (48.0, False) and z[2] == (pytest.approx(47.6), True)
+    c.post("/api/machine/move", json={"z": 56, "speed_mm_s": 10})
+    assert c.post("/api/run/slot-glass", json={"slot": 3, "capture": True}).status_code == 400, "far off: not the glass"
+    c.post("/api/run/slot-glass", json={"slot": 2, "clear": True})
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
