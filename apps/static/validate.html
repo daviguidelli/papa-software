@@ -464,6 +464,13 @@
           <div class="mono" id="rnSwabList" style="font-size:12.5px;line-height:1.8"></div>
         </div>
       </div>
+      <div><b style="font-size:14px">Toolpath</b> <span class="muted" style="font-size:12.5px">what each slide gets, drawn at the real line width. White = scribed, yellow dashes = lifted hop, red = copper never touched, ● green = first contact, ● red = end.</span>
+        <div class="row" id="rnTpTabs" style="gap:6px;margin-top:6px;flex-wrap:wrap"></div>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start;margin-top:8px">
+          <canvas id="rnTp" width="520" height="520" style="background:#0b0b0b;border:1px solid var(--line);max-width:100%"></canvas>
+          <div class="mono" id="rnTpInfo" style="font-size:12.5px;line-height:1.8;min-width:220px"></div>
+        </div>
+      </div>
       <div><b style="font-size:14px">The plan</b><div class="mono" id="rnPlan" style="font-size:12.5px;line-height:1.7;margin-top:6px"></div></div>
       <div id="rnProb" class="mono" style="font-size:13px;color:#ff6b6b;line-height:1.6"></div>
       <label style="display:inline-flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:13.5px;color:var(--ink)"><input type="checkbox" id="rnSwabIn"> A swab is in the jaws now (the Z check uses it; the next swabs come from the rack)</label>
@@ -3204,6 +3211,39 @@ function lcxPaint(){const l=(S.cal&&S.cal.load_cell)||{};
   if(RN.st&&document.activeElement!==$('#lcxSwab'))$('#lcxSwab').value=RN.st.next_swab}
 $('#lcxSetXY').onclick=()=>run('Load cell X Y saved',async()=>{await post('/api/loadcell/position',{capture_xy:true});await loadCal();lcxPaint()});
 $('#lcxSwabSave').onclick=()=>run('Next swab saved',async()=>{RN.st=await post('/api/run/next-swab',{swab:+$('#lcxSwab').value});lcxPaint();rnPaint()});
+
+// ---- toolpath view (Run step 4)
+RN.tp={slot:null,data:null};
+async function rnTpLoad(k){RN.tp.slot=k;try{RN.tp.data=await api('/api/run/toolpath?slot='+k)}catch(e){RN.tp.data={error:e.message||String(e)}}rnTpDraw()}
+function rnTpTabs(){const k=rnChosen();const el=$('#rnTpTabs');if(!el)return;
+  if(!k.includes(RN.tp.slot)){RN.tp.slot=null;RN.tp.data=null;if(k.length)rnTpLoad(k[0])}
+  el.innerHTML=k.map(n=>`<button class="sm" data-rntp="${n}" style="${n===RN.tp.slot?'outline:2px solid var(--ink)':''}">Slide ${n}</button>`).join('')||'<span class="muted" style="font-size:12.5px">No slide chosen.</span>'}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-rntp]');if(b)rnTpLoad(+b.dataset.rntp).then(rnTpTabs)});
+function rnTpDraw(){const c=$('#rnTp');if(!c)return;const g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);
+  const d=RN.tp.data;if(!d)return;if(d.error){$('#rnTpInfo').innerHTML='<span style="color:#ff6b6b">'+esc(d.error)+'</span>';return}
+  const p=d.plan,A=p.area,pad=18,k=Math.min((c.width-2*pad)/A.w,(c.height-2*pad)/A.h);
+  const X=x=>pad+x*k,Y=y=>pad+y*k;
+  g.fillStyle='#1d3f7a';g.fillRect(X(0),Y(0),A.w*k,A.h*k);
+  (p.uncovered_mask||[]).forEach((row,j)=>{for(let i=0;i<row.length;i++)if(row[i]==='x'){g.fillStyle='rgba(255,70,70,.6)';g.fillRect(X(i*.5),Y(j*.5),.5*k,.5*k)}});
+  const r=p.radius_mm;
+  (p.bridges||[]).forEach(b=>{g.fillStyle='#c9a227';g.fillRect(X(b.cx-b.l/2),Y(b.cy-b.w/2),b.l*k,b.w*k);
+    g.setLineDash([4,3]);g.strokeStyle='#aaa';g.lineWidth=1;g.beginPath();g.roundRect(X(b.cx-b.l/2-r),Y(b.cy-b.w/2-r),(b.l+2*r)*k,(b.w+2*r)*k,r*k);g.stroke();g.setLineDash([])});
+  g.lineCap='round';
+  p.segments.forEach(s=>{g.beginPath();g.moveTo(X(s.x0),Y(s.y0));g.lineTo(X(s.x1),Y(s.y1));
+    if(s.kind==='hop'){g.setLineDash([5,4]);g.strokeStyle='#e0b84a';g.lineWidth=1.3}
+    else if(s.kind==='drag'){g.setLineDash([]);g.strokeStyle='rgba(255,255,255,.85)';g.lineWidth=Math.max(1.5,d.swab_mm*k)}
+    else{g.setLineDash([]);g.strokeStyle='rgba(255,255,255,.85)';g.lineWidth=Math.max(1.5,d.swab_mm*k)}
+    g.stroke()});
+  g.setLineDash([]);g.lineCap='butt';g.strokeStyle='#666';g.lineWidth=1;g.strokeRect(X(0),Y(0),A.w*k,A.h*k);
+  g.fillStyle='#4ade80';g.beginPath();g.arc(X(p.start[0]),Y(p.start[1]),6,0,7);g.fill();
+  g.fillStyle='#f87171';g.beginPath();g.arc(X(p.end[0]),Y(p.end[1]),6,0,7);g.fill();
+  g.fillStyle='#bbb';g.font='11px monospace';g.fillText(`${fmt(A.w,1)} × ${fmt(A.h,1)} mm`,pad,12);
+  $('#rnTpInfo').innerHTML=`Slide ${d.slot}<br>start on the machine: X ${fmt(d.machine_start.x,2)} · Y ${fmt(d.machine_start.y,2)}<br>turn ${fmt(d.rotation_deg,2)}°`
+    +(d.nudge&&(d.nudge[0]||d.nudge[1])?` · correction X ${fmt(d.nudge[0],2)} Y ${fmt(d.nudge[1],2)}`:'')
+    +`<br>line width ${fmt(d.swab_mm,2)} mm · row spacing ${fmt(p.pitch_mm,2)} mm (${p.pitch_mm>d.swab_mm?'<span style="color:#ff6b6b">gaps between rows</span>':'rows overlap'})`
+    +`<br>${p.rows} rows · ${p.hops} hops · ${fmt(p.scrub_mm,0)} mm scribed · ~${fmt((p.est_s||0)/60,1)} min`
+    +`<br>copper not touched: ${fmt(p.uncovered_pct,1)} %<br>rows start from the ${esc(d.rows_from||'bottom')}<br><span class="muted">Line width and spacing: Setup → Lines · scrub.</span>`}
+{const _pc=rnPaintCheck;rnPaintCheck=function(){_pc();if(RN.step===4)rnTpTabs()}}
 </script>
 </body>
 </html>

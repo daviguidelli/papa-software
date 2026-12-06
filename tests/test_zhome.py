@@ -610,3 +610,18 @@ def test_slide_nudge_moves_every_slide_start(homed_cell):
     assert c.post("/api/run/slide-nudge", json={"dx": 20}).status_code == 400
     c.post("/api/run/slide-nudge", json={"dx": 0, "dy": 0})
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+
+
+def test_run_toolpath_shows_the_slide_path_and_where_it_lands(homed_cell):
+    c = homed_cell
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+    c.post("/api/routine3x3/slot-corner", json={"slot": 1, "x": 205.673, "y": 90.079})
+    c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8},
+                                      "bridges": [{"cx": 5, "cy": 4, "l": 1, "w": 1}]})
+    r = c.get("/api/run/toolpath?slot=1")
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["plan"]["segments"] and j["plan"]["area"] == {"w": 10.0, "h": 8.0}
+    assert j["plan"]["start"] == [0.0, 8.0], "bottom-left first"
+    assert "x" in j["machine_start"] and j["swab_mm"] > 0
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})

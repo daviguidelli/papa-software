@@ -4833,6 +4833,29 @@ def _slide_nudge() -> tuple[float, float]:
         return 0.0, 0.0
 
 
+@app.get("/api/run/toolpath")
+def run_toolpath(slot: int) -> dict:
+    """The exact path one slide gets in the run, in the sketch's own frame (mm,
+    y down), plus where its start lands on the machine and its turn, from the
+    confirmed camera position and the slide correction."""
+    try:
+        sc_ = _slot_scrub(int(slot))
+    except HTTPException as exc:
+        raise HTTPException(exc.status_code, f"Slide {slot}: {exc.detail}") from exc
+    st = scrubmod.merged(sc_)
+    try:
+        pl = scrubmod.plan(st)
+    except scrubmod.ScrubError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    keep = ("area", "bridges", "radius_mm", "pitch_mm", "rows", "segments", "hops", "scrub_mm",
+            "start", "end", "uncovered_mask", "uncovered_pct", "est_s")
+    return {"slot": int(slot), "plan": {k: pl.get(k) for k in keep},
+            "swab_mm": float(st["swab_mm"]), "margin_mm": float(st["margin_mm"]),
+            "pitch_frac": float(st["pitch_frac"]), "rows_from": st.get("rows_from"),
+            "machine_start": {"x": sc_["start"]["x"], "y": sc_["start"]["y"]},
+            "rotation_deg": float(sc_.get("rotation_deg") or 0.0), "nudge": list(_slide_nudge())}
+
+
 @app.post("/api/run/slide-nudge")
 def run_slide_nudge(payload: dict) -> dict:
     """{dx, dy} in printer mm added to every slide's scribe start (+X right, +Y back;
