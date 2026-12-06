@@ -2953,11 +2953,13 @@ def _cam_track(rgb: Any) -> dict | None:
         out["warning"] = ("The camera view has changed (turned, tilted or the plate moved) since the camera "
                           "was taught: re-teach the camera (Calibrate, Guided set-up).")
     hub.cam_track_last = {**out, "time": time.strftime("%H:%M:%S")}
-    if math.hypot(dx, dy) >= 15:
-        out["warning"] = (f"The camera view has moved about {math.hypot(dx, dy):.0f} px since the camera was "
-                          "taught: positions may be off. Re-teach the camera (Calibrate, Guided set-up).")
+    follow = (resp >= CAM_TRACK_MIN_RESP and CAM_TRACK_MIN_PX <= math.hypot(dx, dy) <= 150
+              and not os.environ.get("PAPA_CAMERA_NO_FOLLOW"))
+    if not follow and math.hypot(dx, dy) >= 15:
+        out["warning"] = (f"The camera view has changed (about {math.hypot(dx, dy):.0f} px, not a plain shift) since "
+                          "the camera was taught: positions may be off. Re-teach the camera (Calibrate).")
         hub.cam_track_last = {**out, "time": time.strftime("%H:%M:%S")}
-    if os.environ.get("PAPA_CAMERA_FOLLOW") and resp >= CAM_TRACK_MIN_RESP and math.hypot(dx, dy) >= CAM_TRACK_MIN_PX:
+    if follow:
         pts["points_px"] = [[round(p[0] + dx, 2), round(p[1] + dy, 2)] for p in pts["points_px"]]
         _patch_calibration({"detection": {"camera_to_machine": pts}})
         m = _master()
@@ -5728,6 +5730,9 @@ def _reg_slot(k: int, sc: dict | None = None, cell: dict | None = None, preview:
     return out
 
 
+COPPER_SIZE_MM = (24.0, 20.2)   # every array's copper (X across the lines, Y along the rows), centred on its 25 mm glass
+
+
 def _reg_detect(k: int, sc: dict, used: list) -> dict:
     """Find slot k's array in its own part of the photo: the copper-pattern
     detector, then the candidate whose size matches the array (w x h) and whose
@@ -5802,9 +5807,9 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
         c4 = np.asarray(comb["corners_mm"], float)           # the copper: BL, BR, TR, TL in printer mm
         # every array is the same size: if only part was seen (one half up to the gap,
         # glare), the copper is its full known size, centred on the glass, turned as seen
-        ext = np.asarray(regmod.array_extent(w, h, hub.machine.axes), float)
+        ext = np.asarray(COPPER_SIZE_MM, float)              # the copper itself, smaller than the glass
         seen = c4.max(0) - c4.min(0)
-        if seen[0] < 0.8 * ext[0] or seen[1] < 0.7 * ext[1] or seen[0] > 1.08 * ext[0] or seen[1] > 1.08 * ext[1]:
+        if seen[0] < 0.8 * ext[0] or seen[1] < 0.75 * ext[1] or seen[0] > 1.12 * ext[0] or seen[1] > 1.15 * ext[1]:
             th_ = np.radians(float(comb["angle_deg"]))
             R_ = np.array([[np.cos(th_), -np.sin(th_)], [np.sin(th_), np.cos(th_)]])
             gc = (np.asarray(mark, float) if mark is not None else ot) + R_ @ (c_mm - ot)
