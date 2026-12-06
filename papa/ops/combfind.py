@@ -271,3 +271,136 @@ def line_pattern(rgb: np.ndarray, ppm: float, max_tilt_deg: float = 6.0) -> tupl
                 best = (sc, float(1 / f[i]))
     return best
 
+
+
+def find_by_pattern(rgb: np.ndarray, ppm: float, bounds_mm: tuple[float, float, float, float],
+                    max_tilt_deg: float = 6.0) -> dict | None:
+    """The array traced from its evenly spaced lines alone (any colour, glare):
+    the lines' angle, and where they start and stop across and along. Returns
+    like find_comb: corners_mm (BL, BR, TR, TL), angle_deg, size_mm, fingers,
+    pitch_mm, score; None (LAST_REASON says why) when there is no clear pattern."""
+    import cv2
+
+    global LAST_REASON
+    x0, y0, x1, y1 = bounds_mm
+    # blue: gold and dark copper both read dark there against grey glass (in plain
+    # grey, gold lines can look as bright as the glass)
+    g = np.ascontiguousarray(rgb[..., 2])
+    g = cv2.createCLAHE(2.0, (4, 4)).apply(g).astype(np.float32)
+    H, W = g.shape
+    m = int(round(2 * ppm))
+    if H <= 2 * m + 16 or W <= 2 * m + 16:
+        LAST_REASON = "too small to look for lines"
+        return None
+
+    def spectrum(img: np.ndarray) -> tuple[float, float, float]:
+        prof = img.mean(1)
+        n = max(3, int(6 * ppm))
+        prof = prof - np.convolve(prof, np.ones(n) / n, mode="same")
+        prof = prof[m:-m]
+        F = np.abs(np.fft.rfft(prof * np.hanning(len(prof)))) ** 2
+        f = np.fft.rfftfreq(len(prof), 1.0 / ppm)
+        band = (f > 1 / 3.2) & (f < 1 / 2.0)
+        tot = (f > 1 / 12) & (f < 2.0)
+        if not band.any():
+            return 0.0, 0.0, 0.0
+        i = int(np.argmax(np.where(band, F, 0)))
+        return float(F[i] / max(F[tot].sum(), 1e-9)), float(1 / f[i]), float(F[i])
+
+    def rotated(a: float) -> np.ndarray:
+        M = cv2.getRotationMatrix2D((W / 2, H / 2), float(a), 1.0)
+        return cv2.warpAffine(g, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+
+    # the angle that makes the lines sharpest: coarse, then fine around the best
+    best = (-1.0, 0.0, 0.0, 0.0)
+    for a in np.arange(-max_tilt_deg, max_tilt_deg + 1e-9, 1.0):
+        r = rotated(a)[m:-m, m:-m]
+        cw = r.shape[1]
+        for part in (r, r[:, :int(0.5 * cw)], r[:, int(0.5 * cw):]):
+            sc, pitch, pw = spectrum(part)
+            if pw * sc > best[0]:
+                best = (pw * sc, a, sc, pitch)
+    a0 = best[1]
+    _, _, score, pitch = best
+
+    def sharp(a: float) -> float:
+        # lines lined up with the rows make the row-average profile swing hardest
+        prof = rotated(a)[m:-m, m:-m].mean(1)
+        n = max(3, int(round(pitch * ppm)))
+        return float(np.var(prof - np.convolve(prof, np.ones(n) / n, mode="same")))
+    cand = np.arange(a0 - 1.5, a0 + 1.5 + 1e-9, 0.1)
+    ang = float(cand[int(np.argmax([sharp(a) for a in cand]))])
+    if score < 0.25 or not 2.0 <= pitch <= 3.2:
+        LAST_REASON = f"no clear line pattern (score {score:.2f}, spacing {pitch:.1f} mm)"
+        return None
+    r = rotated(ang)
+    # how strongly each spot carries lines at that spacing (a Gabor filter across the lines)
+    sig = 1.2 * pitch * ppm
+    half = int(3 * sig)
+    yy = np.arange(-half, half + 1, dtype=np.float32)
+    env = np.exp(-yy ** 2 / (2 * sig ** 2))
+    kc = (env * np.cos(2 * np.pi * yy / (pitch * ppm))).reshape(-1, 1)
+    ks = (env * np.sin(2 * np.pi * yy / (pitch * ppm))).reshape(-1, 1)
+    kc -= kc.mean()
+    e = np.hypot(cv2.filter2D(r, -1, kc), cv2.filter2D(r, -1, ks))
+    e = cv2.GaussianBlur(e, (0, 0), max(1.0, 0.5 * ppm))
+    # glare: washed-out white says nothing either way, so it does not count against the lines
+    white = (rgb.min(axis=2) > 225).astype(np.uint8)
+    Mr = cv2.getRotationMatrix2D((W / 2, H / 2), float(ang), 1.0)
+    white = cv2.dilate(cv2.warpAffine(white, Mr, (W, H), flags=cv2.INTER_NEAREST, borderMode=cv2.BORDER_REPLICATE),
+                       np.ones((int(ppm), int(ppm)), np.uint8)) > 0
+    e = e.astype(np.float64)
+    e[white] = np.nan
+
+    def run(profile: np.ndarray) -> tuple[int, int] | None:
+        p = profile.copy()
+        if np.isnan(p).all():
+            return None
+        # stretches hidden by glare take the strength of what is around them
+        idx = np.arange(len(p))
+        ok = ~np.isnan(p)
+        p = np.interp(idx, idx[ok], p[ok])
+        thr = 0.45 * float(p.max())
+        on = p > thr
+        best_r, start = None, None
+        for i, v in enumerate(np.append(on, False)):
+            if v and start is None:
+                start = i
+            elif not v and start is not None:
+                if best_r is None or i - start > best_r[1] - best_r[0]:
+                    best_r = (start, i - 1)
+                start = None
+        return best_r
+
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        colp = np.nanmean(e[m:-m, :], axis=0)
+    cx = run(colp)
+    if cx is None:
+        LAST_REASON = "line pattern has no clear ends"
+        return None
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        cy = run(np.nanmean(e[:, cx[0]:cx[1] + 1], axis=1))
+    if cy is None:
+        LAST_REASON = "line pattern has no clear top and bottom"
+        return None
+    # the Gabor envelope spreads half a line past the last line each way: pull it back in
+    pad = 0.5 * pitch * ppm
+    ya, yb = cy[0] + pad, cy[1] - pad
+    xa, xb = float(cx[0]), float(cx[1])
+    if yb - ya < 2 * pitch * ppm or xb - xa < 5 * ppm:
+        LAST_REASON = "line pattern too small to be an array"
+        return None
+    # corners in the rotated crop -> the crop -> mm (BL, BR, TR, TL; image y grows downward)
+    Mi = cv2.invertAffineTransform(cv2.getRotationMatrix2D((W / 2, H / 2), float(ang), 1.0))
+    pts = np.array([[xa, yb], [xb, yb], [xb, ya], [xa, ya]], np.float64)
+    back = (Mi[:, :2] @ pts.T).T + Mi[:, 2]
+    mm = np.c_[x0 + back[:, 0] / ppm, y1 - back[:, 1] / ppm]
+    size = (float((xb - xa) / ppm), float((yb - ya) / ppm))
+    LAST_REASON = ""
+    return {"corners_mm": mm.round(3).tolist(), "angle_deg": round(-float(ang), 2), "size_mm": [round(size[0], 2), round(size[1], 2)],
+            "fingers": int(round(size[1] / pitch)) + 1, "pitch_mm": round(pitch, 2), "score": round(score, 2),
+            "method": "line pattern"}

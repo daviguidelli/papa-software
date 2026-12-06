@@ -5776,6 +5776,26 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
             mark = combmod.find_red_mark(img, ppm, (lo[0], lo[1], hi[0], hi[1]), expect_mm=ot, radius_mm=8.0)
         except Exception:                                    # noqa: BLE001
             mark = None
+    if comb is None and img is not None:
+        # the copper colour was not found (glare, darker or paler copper): trace the array
+        # from its evenly spaced lines instead, inside where the glass should be
+        try:
+            g0, g1 = th_mm.min(0) - 3.0, th_mm.max(0) + 3.0
+            gimg = _mm_image(sc, g0[0], g0[1], g1[0], g1[1], 10.0)
+            pat = combmod.find_by_pattern(gimg, 10.0, (g0[0], g0[1], g1[0], g1[1])) if gimg is not None else None
+            if pat is not None:
+                ctr = np.asarray(pat["corners_mm"], float).mean(0)
+                if np.linalg.norm(ctr - c_mm) <= 6.0 and min(pat["size_mm"]) >= 8.0:
+                    ext = regmod.array_extent(w, h, hub.machine.axes)
+                    if pat["size_mm"][0] < 0.8 * float(ext[0]) or pat["size_mm"][1] < 0.7 * float(ext[1]):
+                        pat = {**pat, "angle_deg": 0.0}      # only part traced (glare): its turn is not trusted
+                    comb = {**pat, "fingers": pat["fingers"]}
+                else:
+                    why_not = "line pattern found, but not where this slot's glass is"
+            else:
+                why_not = combmod.LAST_REASON
+        except Exception as exc:                             # noqa: BLE001
+            why_not = f"line pattern: {exc}"
     if comb is not None:
         c4 = np.asarray(comb["corners_mm"], float)           # the copper: BL, BR, TR, TL in printer mm
         centre = c4.mean(0)
@@ -5792,7 +5812,8 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
             to_px = lambda mm_: _mm_to_view([mm_], sc)[0].round(2).tolist()
             rec = {**tag, "bl": to_px(ref_pt), "tr": to_px(tr),
                    "corners4": [to_px(p) for p in c4], "confidence": round(conf, 3),
-                   "method": "red mark + copper" if mark is not None else "copper", "fingers": comb["fingers"]}
+                   "method": ("red mark + " if mark is not None else "") + ("line pattern" if comb.get("method") == "line pattern" else "copper"),
+                   "fingers": comb["fingers"]}
             if mark is not None:
                 rec["mark"] = to_px(mark)
             else:
