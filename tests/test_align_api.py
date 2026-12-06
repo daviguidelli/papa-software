@@ -12,6 +12,7 @@ def _rows_from_top(monkeypatch):
     """These tests pin the top-left-first raster; the bottom-left one has its own test."""
     from papa.ops import scrub as _sc
     monkeypatch.setitem(_sc.DEFAULTS, "rows_from", "top")
+    monkeypatch.setitem(_sc.DEFAULTS, "detail", False)
 
 ARRAYS = (SimArray((155.0, 235.0), 12.0, 10.0, 0.0), SimArray((216.0, 236.0), 12.0, 10.0, 1.5),
           SimArray((155.0, 176.0), 12.0, 10.0, -2.0))

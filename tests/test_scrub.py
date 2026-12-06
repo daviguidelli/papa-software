@@ -9,6 +9,7 @@ def _rows_from_top(monkeypatch):
     """These tests pin the top-left-first raster; the bottom-left one has its own test."""
     from papa.ops import scrub as _sc
     monkeypatch.setitem(_sc.DEFAULTS, "rows_from", "top")
+    monkeypatch.setitem(_sc.DEFAULTS, "detail", False)
 
 
 def _st(**kw):
@@ -123,3 +124,17 @@ def test_default_plan_starts_bottom_left_and_rows_go_up():
     assert p["start"] == [0.0, 6.0]                      # the sketch's bottom-left (its y runs down)
     ys = [s["y0"] for s in p["segments"] if s["kind"] == "scrub"]
     assert ys == sorted(ys, reverse=True) and ys[-1] == 0.0
+
+
+def test_detail_lines_clear_the_copper_around_and_between_bridges():
+    from papa.ops import scrub as sc
+    br = [{"cx": 12.5, "cy": y, "l": 1.0, "w": 1.0} for y in (4, 6.5, 9, 10.6, 13, 15, 17, 20)]
+    base = {**sc.DEFAULTS, "rows_from": "bottom", "area": {"w": 25, "h": 25}, "swab_mm": 1.0, "margin_mm": 0.0, "bridges": br}
+    rows = sc.plan({**base, "detail": False})
+    det = sc.plan({**base, "detail": True})
+    assert det["uncovered_pct"] < rows["uncovered_pct"] / 4
+    assert det["too_narrow"] and det["too_narrow"][0]["gap_mm"] == 0.6
+    for s in det["segments"]:                     # no scribing line ever comes within the line's half-width of a bridge
+        if s["kind"] == "hop":
+            continue
+        assert sc._line_clear(s["x0"], s["y0"], s["x1"], s["y1"], sc.clean_bridges(br), 0.5 - 1e-3)

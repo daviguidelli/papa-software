@@ -4848,7 +4848,7 @@ def run_toolpath(slot: int) -> dict:
     except scrubmod.ScrubError as exc:
         raise HTTPException(400, str(exc)) from exc
     keep = ("area", "bridges", "radius_mm", "pitch_mm", "rows", "segments", "hops", "scrub_mm",
-            "start", "end", "uncovered_mask", "uncovered_pct", "est_s")
+            "start", "end", "uncovered_mask", "uncovered_pct", "est_s", "too_narrow")
     return {"slot": int(slot), "plan": {k: pl.get(k) for k in keep},
             "swab_mm": float(st["swab_mm"]), "margin_mm": float(st["margin_mm"]),
             "pitch_frac": float(st["pitch_frac"]), "rows_from": st.get("rows_from"),

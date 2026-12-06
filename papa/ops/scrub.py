@@ -32,7 +32,8 @@ DEFAULTS: dict[str, Any] = {
     "lift_mm": 3.0,           # travel Z = contact Z + this
     "start": None,            # {"x","y","z","ref"} captured by jogging
     "rotation_deg": 0.0,      # pattern turned about the start, + from +X toward +Y
-    "rows_from": "bottom",    # first row: "bottom" (bottom-left corner of the sketch, rows go up) or "top"
+    "rows_from": "bottom",
+    "detail": True,           # after the rows: lines hugging each bridge and through the gaps between them    # first row: "bottom" (bottom-left corner of the sketch, rows go up) or "top"
     "area": {"w": 25.0, "h": 25.0},
     "bridges": [],            # [{"id","cx","cy","l","w"}] l along x, w along y
 }
@@ -111,6 +112,87 @@ def _free(y: float, w: float, bridges: list[dict], r: float) -> list[tuple[float
     return [(a, c) for a, c in out if c - a > 1e-6 and a < w and c > 0]
 
 
+def _transposed(bridges: list[dict]) -> list[dict]:
+    return [{**b, "cx": b["cy"], "cy": b["cx"], "l": b["w"], "w": b["l"]} for b in bridges]
+
+
+def _detail_ys(bridges: list[dict], r: float, h: float) -> list[float]:
+    """Rows that matter more than the even ones: tangent to each bridge's top and
+    bottom, and centred in every gap between two bridges one above the other."""
+    ys = []
+    for b in bridges:
+        ys += [b["cy"] - b["w"] / 2 - r, b["cy"] + b["w"] / 2 + r]
+    for a in bridges:
+        for b in bridges:
+            if a is b or b["cy"] <= a["cy"]:
+                continue
+            if min(a["cx"] + a["l"] / 2, b["cx"] + b["l"] / 2) <= max(a["cx"] - a["l"] / 2, b["cx"] - b["l"] / 2):
+                continue                                            # not one above the other
+            lo, hi = a["cy"] + a["w"] / 2, b["cy"] - b["w"] / 2
+            if hi > lo:
+                ys.append((lo + hi) / 2)
+    return [y for y in ys if 0.0 <= y <= h]
+
+
+def _detail_strokes(bridges: list[dict], r: float, w: float, h: float) -> list[tuple[float, float, float, float]]:
+    """Short lines along each bridge's left and right side (tangent to it) and
+    through the gaps between bridges side by side, clipped to what is clear."""
+    out = []
+    tb = _transposed(bridges)
+    xs = []
+    for b in bridges:
+        xs.append((b["cx"] - b["l"] / 2 - r, b))
+        xs.append((b["cx"] + b["l"] / 2 + r, b))
+    for a in bridges:
+        for b in bridges:
+            if a is b or b["cx"] <= a["cx"]:
+                continue
+            if min(a["cy"] + a["w"] / 2, b["cy"] + b["w"] / 2) <= max(a["cy"] - a["w"] / 2, b["cy"] - b["w"] / 2):
+                continue
+            lo, hi = a["cx"] + a["l"] / 2, b["cx"] - b["l"] / 2
+            if hi > lo:
+                xs.append(((lo + hi) / 2, None))
+    for y in _detail_ys(bridges, r, h):          # short rows near the bridges only
+        near = [b for b in bridges if abs(y - b["cy"]) <= b["w"] / 2 + 2 * r + 1e-6]
+        if not near:
+            continue
+        lo = min(b["cx"] - b["l"] / 2 for b in near) - 2 * r
+        hi = max(b["cx"] + b["l"] / 2 for b in near) + 2 * r
+        for a, c in _free(y, w, bridges, r):
+            a, c = max(a, lo, 0.0), min(c, hi, w)
+            if c - a > 0.05:
+                out.append((a, y, c, y))
+    for x, b in xs:
+        if not 0.0 <= x <= w:
+            continue
+        y0, y1 = (0.0, h) if b is None else (b["cy"] - b["w"] / 2 - r, b["cy"] + b["w"] / 2 + r)
+        for a, c in _free(x, h, tb, r):
+            a, c = max(a, y0), min(c, y1)
+            if c - a > 0.05:
+                out.append((x, a, x, c))
+    return out
+
+
+def _too_narrow(bridges: list[dict], sw: float, margin: float) -> list[dict]:
+    """Gaps between two neighbouring bridges that are narrower than the line (+ both
+    margins): no path of this swab can clear them."""
+    out = []
+    need = sw + 2 * margin
+    for i, a in enumerate(bridges):
+        for b in bridges[i + 1:]:
+            ox = min(a["cx"] + a["l"] / 2, b["cx"] + b["l"] / 2) - max(a["cx"] - a["l"] / 2, b["cx"] - b["l"] / 2)
+            oy = min(a["cy"] + a["w"] / 2, b["cy"] + b["w"] / 2) - max(a["cy"] - a["w"] / 2, b["cy"] - b["w"] / 2)
+            if ox > 0:
+                g = abs(b["cy"] - a["cy"]) - (a["w"] + b["w"]) / 2
+            elif oy > 0:
+                g = abs(b["cx"] - a["cx"]) - (a["l"] + b["l"]) / 2
+            else:
+                continue
+            if 0 < g < need - 1e-6:
+                out.append({"a": a["id"], "b": b["id"], "gap_mm": round(g, 3), "needs_mm": round(need, 3)})
+    return out
+
+
 def _line_clear(x0: float, y0: float, x1: float, y1: float, bridges: list[dict], r: float) -> bool:
     n = max(2, int(math.hypot(x1 - x0, y1 - y0) / 0.05))
     for i in range(n + 1):
@@ -132,6 +214,7 @@ def plan(settings: dict[str, Any]) -> dict[str, Any]:
     if rows % 2 == 0:
         rows += 1
     ys = [h * i / (rows - 1) for i in range(rows)] if rows > 1 else [0.0]
+    detail = bool(st.get("detail", True)) and bool(bridges)
     if str(st.get("rows_from") or "bottom") == "bottom":     # the sketch's y runs down: bottom row is y = h
         ys = ys[::-1]
 
@@ -150,6 +233,21 @@ def plan(settings: dict[str, Any]) -> dict[str, Any]:
                                  "x0": cur[0], "y0": cur[1], "x1": a, "y1": y})
             segs.append({"kind": "scrub", "x0": a, "y0": y, "x1": c, "y1": y})
             cur = (c, y)
+
+    if detail:                                   # then short lines along the bridges' sides, nearest first
+        todo = _detail_strokes(bridges, r, w, h)
+        while todo:
+            px, py = cur if cur else (0.0, 0.0)
+            def d(t):
+                return min(math.hypot(t[0] - px, t[1] - py), math.hypot(t[2] - px, t[3] - py))
+            t = min(todo, key=d)
+            todo.remove(t)
+            if math.hypot(t[2] - px, t[3] - py) < math.hypot(t[0] - px, t[1] - py):
+                t = (t[2], t[3], t[0], t[1])
+            if cur is not None and math.hypot(t[0] - px, t[1] - py) > 1e-6:
+                segs.append({"kind": "hop", "x0": px, "y0": py, "x1": t[0], "y1": t[1]})
+            segs.append({"kind": "scrub", "x0": t[0], "y0": t[1], "x1": t[2], "y1": t[3]})
+            cur = (t[2], t[3])
 
     for s in segs:
         for k in ("x0", "y0", "x1", "y1"):
@@ -181,7 +279,8 @@ def plan(settings: dict[str, Any]) -> dict[str, Any]:
         for j in range(0, missed.shape[0], 2)
     ]
     return {
-        "area": {"w": w, "h": h}, "bridges": bridges, "radius_mm": r, "pitch_mm": pitch, "rows": rows,
+        "area": {"w": w, "h": h}, "bridges": bridges, "radius_mm": r, "pitch_mm": pitch, "rows": len(ys),
+        "too_narrow": _too_narrow(bridges, sw, margin),
         "segments": segs, "hops": hops, "scrub_mm": round(scrub_len, 2),
         "est_s": round(time_s, 1),
         "uncovered_pct": round(100.0 * float(missed.sum()) / max(1, int(want.sum())), 2),

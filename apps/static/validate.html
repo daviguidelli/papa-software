@@ -464,7 +464,7 @@
           <div class="mono" id="rnSwabList" style="font-size:12.5px;line-height:1.8"></div>
         </div>
       </div>
-      <div><b style="font-size:14px">Toolpath</b> <span class="muted" style="font-size:12.5px">what each slide gets, drawn at the real line width. White = scribed, yellow dashes = lifted hop, red = copper never touched, ● green = first contact, ● red = end.</span>
+      <div><b style="font-size:14px">Toolpath</b> <span class="muted" style="font-size:12.5px">what each slide gets, drawn at the real line width. White = scribed (rows, then short lines hugging each bridge and through the gaps between them), yellow dashes = lifted hop, red = copper never touched, ● green = first contact, ● red = end.</span>
         <div class="row" id="rnTpTabs" style="gap:6px;margin-top:6px;flex-wrap:wrap"></div>
         <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start;margin-top:8px">
           <canvas id="rnTp" width="520" height="520" style="background:#0b0b0b;border:1px solid var(--line);max-width:100%"></canvas>
@@ -3242,7 +3242,7 @@ function rnTpDraw(){const c=$('#rnTp');if(!c)return;const g=c.getContext('2d');g
     +(d.nudge&&(d.nudge[0]||d.nudge[1])?` · correction X ${fmt(d.nudge[0],2)} Y ${fmt(d.nudge[1],2)}`:'')
     +`<br>line width ${fmt(d.swab_mm,2)} mm · row spacing ${fmt(p.pitch_mm,2)} mm (${p.pitch_mm>d.swab_mm?'<span style="color:#ff6b6b">gaps between rows</span>':'rows overlap'})`
     +`<br>${p.rows} rows · ${p.hops} hops · ${fmt(p.scrub_mm,0)} mm scribed · ~${fmt((p.est_s||0)/60,1)} min`
-    +`<br>copper not touched: ${fmt(p.uncovered_pct,1)} %<br>rows start from the ${esc(d.rows_from||'bottom')}<br><span class="muted">Line width and spacing: Setup → Lines · scrub.</span>`}
+    +((p.too_narrow||[]).length?`<br><span style="color:#ff6b6b">${p.too_narrow.length} gap${p.too_narrow.length>1?'s':''} narrower than the line: ${p.too_narrow.map(g=>fmt(g.gap_mm,2)+' mm').join(', ')} (needs ${fmt(p.too_narrow[0].needs_mm,2)} mm). No path of this swab can clear ${p.too_narrow.length>1?'them':'it'}.</span>`:'')+`<br>copper not touched: ${fmt(p.uncovered_pct,1)} %<br>rows start from the ${esc(d.rows_from||'bottom')}<br><span class="muted">Line width and spacing: Setup → Lines · scrub.</span>`}
 {const _pc=rnPaintCheck;rnPaintCheck=function(){_pc();if(RN.step===4)rnTpTabs()}}
 </script>
 </body>
