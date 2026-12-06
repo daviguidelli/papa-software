@@ -369,12 +369,12 @@ def test_slot_corner_set_by_hand_overrides_the_grid(homed_cell):
     c.post("/api/slide/corner", json={"id": 1})
     cell = lambda j, k: next(x for x in j["cells"] if x["slot"] == k)
     c.post("/api/machine/move", json={"x": 130.4, "y": 92.1, "speed_mm_s": 100})
-    j = c.post("/api/routine3x3/slot-corner", json={"slot": 1, "here": True}).json()
+    j = c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 1, "here": True}).json()
     assert cell(j, 1)["corner"] == pytest.approx([130.4, 92.1]) and cell(j, 1)["own"]
-    j = c.post("/api/routine3x3/slot-corner", json={"slot": 3, "x": 233.5, "y": 90.2}).json()
+    j = c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 3, "x": 233.5, "y": 90.2}).json()
     assert cell(j, 3)["corner"] == pytest.approx([233.5, 90.2])
     assert not cell(j, 2)["own"]                                         # others stay calculated
-    assert c.post("/api/routine3x3/slot-corner", json={"slot": 4, "x": -50, "y": 0}).status_code == 400
+    assert c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 4, "x": -50, "y": 0}).status_code == 400
     j = c.post("/api/routine3x3/slot-corner", json={"slot": 1, "clear": True}).json()
     assert not cell(j, 1)["own"]
     # the tour goes to the hand-set corner
@@ -391,7 +391,7 @@ def test_grid_fitted_from_three_diagonal_slots(homed_cell):
     c = homed_cell
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
     for k, (x, y) in {3: (205.673, 90.079), 5: (257.673, 142.079), 7: (308.0, 192.079)}.items():
-        assert c.post("/api/routine3x3/slot-corner", json={"slot": k, "x": x, "y": y}).status_code == 200
+        assert c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": k, "x": x, "y": y}).status_code == 200
     j = c.get("/api/routine3x3").json()
     cell = lambda k: next(x for x in j["cells"] if x["slot"] == k)
     assert cell(3)["corner"] == pytest.approx([205.673, 90.079]) and cell(3)["own"]
@@ -416,7 +416,7 @@ def test_routine3x3_scrubs_the_area_on_the_chosen_corner_side(homed_cell, ref, x
     c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
     c.post("/api/machine/move", json={"x": 40, "y": 77, "speed_mm_s": 100})
     c.post("/api/auto/pickup2")
-    c.post("/api/routine3x3/slot-corner", json={"slot": 3, "x": 205.673, "y": 90.079})
+    c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 3, "x": 205.673, "y": 90.079})
     assert c.post("/api/routine3x3/corner-ref", json={"corner": ref}).json()["corner_ref"] == ref
     before = len(moves(c))
     r = c.post("/api/routine3x3/run", json={"slots": [3]})
@@ -445,7 +445,7 @@ def test_scrub_one_slot_from_its_corner_with_the_scrub_tab_pattern(homed_cell):
     c.post("/api/routine3x3/corner-ref", json={"corner": "low-x low-y"})
     c.post("/api/zhome/run")
     c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
-    c.post("/api/routine3x3/slot-corner", json={"slot": 6, "x": 205.952, "y": 141.412})
+    c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 6, "x": 205.952, "y": 141.412})
     before = len(moves(c))
     r = c.post("/api/routine3x3/scrub", json={"slot": 6})
     assert r.status_code == 200, r.text
@@ -494,7 +494,7 @@ def test_simple_run_calibrates_on_the_cell_then_grips_swab_n_and_scrubs_slot_k(h
     c = homed_cell
     srv = c.server
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
-    c.post("/api/routine3x3/slot-corner", json={"slot": 1, "x": 205.673, "y": 90.079})
+    c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 1, "x": 205.673, "y": 90.079})
     c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
     # not over the cell: refused
     c.post("/api/machine/move", json={"x": 100, "y": 100, "z": 60, "speed_mm_s": 100})
@@ -537,7 +537,7 @@ def test_simple_run_calibrates_on_the_cell_then_grips_swab_n_and_scrubs_slot_k(h
 def test_simple_run_defaults_to_the_saved_slot_point(homed_cell):
     c = homed_cell
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
-    c.post("/api/routine3x3/slot-corner", json={"slot": 1, "x": 205.673, "y": 90.079})
+    c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 1, "x": 205.673, "y": 90.079})
     c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
     c.post("/api/machine/move", json={"x": 100, "y": 100, "z": 60, "speed_mm_s": 100})
     assert c.post("/api/run/lc-over").status_code == 200
@@ -552,8 +552,8 @@ def test_run_uses_routine2_check_scribe_dispose_grip_and_never_changes_z(homed_c
     c = homed_cell
     srv = c.server
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
-    c.post("/api/routine3x3/slot-corner", json={"slot": 1, "x": 205.673, "y": 90.079})
-    c.post("/api/routine3x3/slot-corner", json={"slot": 2, "x": 150.0, "y": 90.0})
+    c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 1, "x": 205.673, "y": 90.079})
+    c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 2, "x": 150.0, "y": 90.0})
     c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
     r = c.post("/api/run/routine", json={"slots": [1, 2], "swabs": [7]})
     assert r.status_code == 400 and "Home Z on the load cell" in r.text and "Swab 7 has no saved X Y" in r.text
@@ -601,7 +601,7 @@ def test_slide_nudge_moves_every_slide_start(homed_cell):
     c = homed_cell
     srv = c.server
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
-    c.post("/api/routine3x3/slot-corner", json={"slot": 1, "x": 205.673, "y": 90.079})
+    c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 1, "x": 205.673, "y": 90.079})
     c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
     a = srv._slot_scrub(1)["start"]
     assert c.post("/api/run/slide-nudge", json={"dx": -2, "dy": -1}).status_code == 200
@@ -615,7 +615,7 @@ def test_slide_nudge_moves_every_slide_start(homed_cell):
 def test_run_toolpath_shows_the_slide_path_and_where_it_lands(homed_cell):
     c = homed_cell
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
-    c.post("/api/routine3x3/slot-corner", json={"slot": 1, "x": 205.673, "y": 90.079})
+    c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 1, "x": 205.673, "y": 90.079})
     c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8},
                                       "bridges": [{"cx": 5, "cy": 4, "l": 1, "w": 1}]})
     r = c.get("/api/run/toolpath?slot=1")
@@ -631,8 +631,8 @@ def test_each_slide_can_have_its_own_glass_height(homed_cell):
     c = homed_cell
     srv = c.server
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
-    c.post("/api/routine3x3/slot-corner", json={"slot": 1, "x": 205.673, "y": 90.079})
-    c.post("/api/routine3x3/slot-corner", json={"slot": 2, "x": 150.0, "y": 90.0})
+    c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 1, "x": 205.673, "y": 90.079})
+    c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 2, "x": 150.0, "y": 90.0})
     c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
     assert c.post("/api/run/slot-glass", json={"slot": 2, "capture": True}).status_code == 400   # Z not homed on the cell yet
     assert c.post("/api/zhome/run").status_code == 200
@@ -664,11 +664,23 @@ def test_slide_glass_z_can_be_typed_in(homed_cell):
 def test_go_above_a_slide_needs_no_photo_or_array(homed_cell):
     c = homed_cell
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
-    c.post("/api/routine3x3/slot-corner", json={"slot": 8, "x": 150.0, "y": 200.0})
+    c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 8, "x": 150.0, "y": 200.0})
     c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
     c.post("/api/reg/settings", json={"require_confirmed": True})
     assert c.post("/api/zhome/run").status_code == 200
     r = c.post("/api/run/slot-above", json={"slot": 8})
     assert r.status_code == 200, r.text
     assert c.get("/api/machine/position").json()["z"] >= 150.0 - 1e-6
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+
+
+def test_changing_one_slot_never_moves_the_others(homed_cell):
+    c = homed_cell
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+    c.post("/api/routine3x3/slot-corner", json={"slot": 1, "x": 200.0, "y": 90.0})
+    before = {x["slot"]: x["corner"] for x in c.server._grid_plan({"slots": list(range(1, 10))})["cells"]}
+    c.post("/api/routine3x3/slot-corner", json={"slot": 5, "x": 120.0, "y": 150.0})
+    after = {x["slot"]: x["corner"] for x in c.server._grid_plan({"slots": list(range(1, 10))})["cells"]}
+    assert after[5] == [120.0, 150.0]
+    assert all(after[k] == before[k] for k in range(1, 10) if k != 5 and before[k] is not None)
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})

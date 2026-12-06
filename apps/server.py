@@ -4950,6 +4950,11 @@ def routine3x3_slot_corner(payload: dict) -> dict:
                     raise HTTPException(400, "x and y in mm") from exc
             if not hub.machine.in_limits(x, y, hub.machine.limits["z"][1]):
                 raise HTTPException(400, f"X {x:.2f} Y {y:.2f} is outside the machine limits.")
+            if not payload.get("keep_others_calculated"):
+                # lock every other slot where it is now, so changing one never moves the rest
+                for c in _grid_plan({"slots": list(range(1, 10))})["cells"]:
+                    if c["slot"] != k and str(c["slot"]) not in own and c.get("corner") is not None:
+                        own[str(c["slot"])] = [round(float(c["corner"][0]), 3), round(float(c["corner"][1]), 3)]
             own[str(k)] = [round(x, 3), round(y, 3)]
     m["slot_corners"] = own
     _save_master(m)
