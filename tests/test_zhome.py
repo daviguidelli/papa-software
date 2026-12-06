@@ -649,3 +649,13 @@ def test_each_slide_can_have_its_own_glass_height(homed_cell):
     assert c.post("/api/run/slot-glass", json={"slot": 3, "capture": True}).status_code == 400, "far off: not the glass"
     c.post("/api/run/slot-glass", json={"slot": 2, "clear": True})
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+
+
+def test_slide_glass_z_can_be_typed_in(homed_cell):
+    c = homed_cell
+    assert c.post("/api/zhome/run").status_code == 200
+    j = c.post("/api/run/slot-glass", json={"slot": 4, "z": 47.85}).json()
+    q = [x for x in j["slots"] if x["slot"] == 4][0]
+    assert q["z"] == pytest.approx(47.85)
+    assert c.post("/api/run/slot-glass", json={"slot": 4, "z": 10}).status_code == 400, "below the floor"
+    c.post("/api/run/slot-glass", json={"slot": 4, "clear": True})

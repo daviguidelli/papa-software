@@ -505,6 +505,7 @@
         <b id="sgSel" style="font-size:15px"></b>
         <button id="sgAbove">Go above</button>
         <button class="gold" id="sgSave">Swab just touches: save</button>
+        <label class="rgInl">or type Z <input type="number" id="sgZ" step="0.01" style="width:90px"></label><button class="sm" id="sgZSave">Set Z</button>
         <button class="sm" id="sgClear">Use shared height</button>
         <span class="mono" id="sgMsg" style="font-size:12.5px"></span>
       </div>
@@ -3177,11 +3178,14 @@ var SG={sel:+LS.get('sgSel',1)||1,d:null};
 async function sgLoad(){try{SG.d=await api('/api/run/slot-glass')}catch(e){}sgPaint()}
 function sgPaint(){const d=SG.d;if(!d||!$('#sgGrid'))return;
   $('#sgGrid').innerHTML=[7,8,9,4,5,6,1,2,3].map(k=>{const q=d.slots.find(x=>x.slot===k)||{};const own=q.offset_mm!=null;
-    return `<button data-sgslot="${k}" style="text-align:left;padding:8px 10px;min-height:0;${k===SG.sel?'outline:2px solid var(--ink)':''}"><b style="font-size:15px">${k}</b> <span class="mono" style="font-size:12px;${own?'color:#5ad65a':'color:#888'}">${own?`own ${q.offset_mm>=0?'+':''}${fmt(q.offset_mm,2)}`:`shared ${d.shared_offset_mm!=null?fmt(d.shared_offset_mm,2):'—'}`}</span></button>`}).join('');
+    const zs=d.shared_offset_mm!=null?d.ref_z+d.shared_offset_mm:null;
+    return `<button data-sgslot="${k}" style="text-align:left;padding:8px 10px;min-height:0;${k===SG.sel?'outline:2px solid var(--ink)':''}"><b style="font-size:15px">${k}</b> <span class="mono" style="font-size:12px;${own?'color:#5ad65a':'color:#888'}">${own?`Z ${fmt(q.z,2)}`:`Z ${zs!=null?fmt(zs,2):'—'} shared`}</span></button>`}).join('');
   $('#sgSel').textContent='Slide '+SG.sel}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-sgslot]');if(!b)return;SG.sel=+b.dataset.sgslot;LS.set('sgSel',SG.sel);sgPaint()});
 $('#sgAbove').onclick=()=>run('Above slide '+SG.sel,async()=>{try{setPos(await post('/api/run/slot-above',{slot:SG.sel}));$('#sgMsg').textContent=''}catch(e){$('#sgMsg').textContent='⚠ '+(e.message||e);throw e}});
-$('#sgSave').onclick=()=>run('Glass height saved for slide '+SG.sel,async()=>{try{SG.d=await post('/api/run/slot-glass',{slot:SG.sel,capture:true});const q=SG.d.slots.find(x=>x.slot===SG.sel);$('#sgMsg').textContent=`saved ✓ ${q.offset_mm>=0?'+':''}${fmt(q.offset_mm,2)} mm above the contact (Z ${fmt(q.z,2)}). Now raise Z before moving.`}catch(e){$('#sgMsg').textContent='⚠ '+(e.message||e);throw e}sgPaint()});
+$('#sgSave').onclick=()=>run('Glass height saved for slide '+SG.sel,async()=>{try{SG.d=await post('/api/run/slot-glass',{slot:SG.sel,capture:true});const q=SG.d.slots.find(x=>x.slot===SG.sel);$('#sgMsg').textContent=`saved ✓ slide ${SG.sel}: Z ${fmt(q.z,2)}. Now raise Z before moving.`}catch(e){$('#sgMsg').textContent='⚠ '+(e.message||e);throw e}sgPaint()});
+$('#sgZSave').onclick=()=>{const z=parseFloat($('#sgZ').value);if(!Number.isFinite(z)){$('#sgMsg').textContent='⚠ Type a Z in mm';return}
+  run('Glass Z set for slide '+SG.sel,async()=>{try{SG.d=await post('/api/run/slot-glass',{slot:SG.sel,z});$('#sgMsg').textContent=`saved ✓ slide ${SG.sel}: Z ${fmt(z,2)}`}catch(e){$('#sgMsg').textContent='⚠ '+(e.message||e);throw e}sgPaint()})};
 $('#sgClear').onclick=()=>run('Slide '+SG.sel+' uses the shared height',async()=>{SG.d=await post('/api/run/slot-glass',{slot:SG.sel,clear:true});$('#sgMsg').textContent='';sgPaint()});
 $('#rnNSave').onclick=()=>run('Slide correction saved',async()=>{const dx=parseFloat($('#rnNx').value)||0,dy=parseFloat($('#rnNy').value)||0;
   try{const r=await post('/api/run/slide-nudge',{dx,dy});$('#rnNMsg').textContent=`saved ✓ X ${fmt(r.slide_nudge[0],2)} · Y ${fmt(r.slide_nudge[1],2)}`}catch(e){$('#rnNMsg').textContent='⚠ '+(e.message||e);throw e}await rnPreview()});

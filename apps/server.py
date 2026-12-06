@@ -7392,6 +7392,14 @@ def run_slot_glass(payload: dict) -> dict:
     own = _slot_glass_offsets()
     if payload.get("clear"):
         own.pop(str(k), None)
+    elif payload.get("z") is not None:                     # typed in: the printer Z itself
+        try:
+            zt = float(payload["z"])
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(400, "Z in mm") from exc
+        if hub.guard.floor is not None and zt < float(hub.guard.floor):
+            raise HTTPException(400, f"Z {zt:g} is below the Z floor {float(hub.guard.floor):g}.")
+        own[str(k)] = round(zt - float(st["ref_z"]), 3)
     else:
         p = hub.printer.position()
         if "z" not in p.homed:
