@@ -517,5 +517,14 @@ def test_teach_slots_with_the_camera(reg):
     assert cam["points"] == 2
     pts = [q["xy"] for q in j.json()["slots"]["points"] if q["slot"] in ks]
     assert len(pts) == 2
+    taught = {k: srv._grid_plan()["cells"][k - 1]["corner"] for k in ks}
+    other = next(k for k in range(1, 10) if k not in ks)
+    reg.post("/api/routine3x3/slot-corner", json={"slot": ks[0], "x": 100.0, "y": 100.0})   # overwritten by hand
+    r = reg.post("/api/cal/teach/restore-slots")
+    assert r.status_code == 200 and r.json()["restored"] == ks
+    cells = {c["slot"]: c for c in srv._grid_plan()["cells"]}
+    for k in ks:
+        assert cells[k]["corner"] == pytest.approx(taught[k], abs=0.001)
+    assert not cells[other]["own"], "untaught slots follow the fit again"
     assert reg.post("/api/cal/teach/reset").status_code == 200
     assert reg.get("/api/cal/teach").json()["teach"]["pairs"] == {}

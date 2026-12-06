@@ -513,6 +513,7 @@
         <label class="rgInl">or type X <input type="number" id="sgX" step="0.01" style="width:90px"></label>
         <label class="rgInl">Y <input type="number" id="sgY" step="0.01" style="width:90px"></label>
         <button class="sm" id="sgXYSet">Set X Y</button>
+        <button class="sm" id="sgRestore" title="Back to the slot points saved by the camera teaching">Restore camera-taught slot points</button>
       </div>
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
         <b style="font-size:13px;min-width:80px">Glass Z</b>
@@ -3212,6 +3213,8 @@ $('#sgXYHere').onclick=()=>{if(!confirm(`Save the tip's X and Y now as slide ${S
   run('Slide '+SG.sel+' corner saved',async()=>{try{SG.g=await post('/api/routine3x3/slot-corner',{slot:SG.sel,here:true});const c=sgCell(SG.sel);$('#sgMsg').textContent=`saved ✓ slide ${SG.sel}: X ${fmt(c.corner[0],2)} Y ${fmt(c.corner[1],2)}`}catch(e){$('#sgMsg').textContent='⚠ '+(e.message||e);throw e}sgPaint()})};
 $('#sgXYSet').onclick=()=>{const x=parseFloat($('#sgX').value),y=parseFloat($('#sgY').value);if(!Number.isFinite(x)||!Number.isFinite(y)){$('#sgMsg').textContent='⚠ Type X and Y in mm';return}
   run('Slide '+SG.sel+' corner set',async()=>{try{SG.g=await post('/api/routine3x3/slot-corner',{slot:SG.sel,x,y});$('#sgMsg').textContent=`saved ✓ slide ${SG.sel}: X ${fmt(x,2)} Y ${fmt(y,2)}`}catch(e){$('#sgMsg').textContent='⚠ '+(e.message||e);throw e}sgPaint()})};
+$('#sgRestore').onclick=()=>{if(!confirm('Put every slot point back to the ones saved by the camera teaching? Hand-set X Y values are replaced. The camera points and the glass Z values are not touched.'))return;
+  run('Slot points restored',async()=>{try{const r=await post('/api/cal/teach/restore-slots',{});SG.g=r;$('#sgMsg').textContent=`restored ✓ slots ${r.restored.join(', ')} from the camera teaching; the others follow the fit`}catch(e){$('#sgMsg').textContent='⚠ '+(e.message||e);throw e}sgPaint();if(typeof rgLoad==='function')rgLoad(true)})};
 $('#sgZSave').onclick=()=>{const z=parseFloat($('#sgZ').value);if(!Number.isFinite(z)){$('#sgMsg').textContent='⚠ Type a Z in mm';return}
   run('Glass Z set for slide '+SG.sel,async()=>{try{SG.d=await post('/api/run/slot-glass',{slot:SG.sel,z});$('#sgMsg').textContent=`saved ✓ slide ${SG.sel}: Z ${fmt(z,2)}`}catch(e){$('#sgMsg').textContent='⚠ '+(e.message||e);throw e}sgPaint()})};
 $('#sgClear').onclick=()=>run('Slide '+SG.sel+' uses the shared height',async()=>{SG.d=await post('/api/run/slot-glass',{slot:SG.sel,clear:true});$('#sgMsg').textContent='';sgPaint()});

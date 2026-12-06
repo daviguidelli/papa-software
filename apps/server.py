@@ -6490,7 +6490,8 @@ def cal_teach_save(payload: dict) -> dict:
     """{slot}: the tip is on the red mark. Saves it as the slot point and pairs
     the clicked photo spot with it; two or more such pairs become the camera points."""
     k = int(payload.get("slot") or 0)
-    routine3x3_slot_corner({"slot": k, "here": True})
+    # camera teaching works exactly as before: the slots not taught yet keep following the fit
+    routine3x3_slot_corner({"slot": k, "here": True, "keep_others_calculated": True})
     import math
 
     x, y = _tip_xy()
@@ -6517,6 +6518,24 @@ def cal_teach_save(payload: dict) -> dict:
     out = _run_setup()
     out["teach"] = {"pairs": {kk: {"mm": v["mm"], "est_err_mm": v.get("est_err_mm")} for kk, v in (t.get("pairs") or {}).items()},
                     "note": note}
+    return out
+
+
+@app.post("/api/cal/teach/restore-slots")
+def cal_teach_restore_slots() -> dict:
+    """Put the slot points back to the ones saved by the camera teaching (each
+    taught slot's tip position); the slots not taught follow the fit again.
+    The camera points are not touched."""
+    t = _teach()
+    pairs = t.get("pairs") or {}
+    if not pairs:
+        raise HTTPException(409, "No slots saved by the camera teaching to restore from.")
+    m = _master()
+    m["slot_corners"] = {str(k): [round(float(v["mm"][0]), 3), round(float(v["mm"][1]), 3)] for k, v in pairs.items()}
+    m.pop("grid_nudge", None)
+    _save_master(m)
+    out = routine3x3_info()
+    out["restored"] = sorted(int(k) for k in pairs)
     return out
 
 
