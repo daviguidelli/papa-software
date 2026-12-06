@@ -245,7 +245,9 @@ def plan(settings: dict[str, Any]) -> dict[str, Any]:
             if math.hypot(t[2] - px, t[3] - py) < math.hypot(t[0] - px, t[1] - py):
                 t = (t[2], t[3], t[0], t[1])
             if cur is not None and math.hypot(t[0] - px, t[1] - py) > 1e-6:
-                segs.append({"kind": "hop", "x0": px, "y0": py, "x1": t[0], "y1": t[1]})
+                slide = (math.hypot(t[0] - px, t[1] - py) <= 4 * r + 1e-6
+                         and _line_clear(px, py, t[0], t[1], bridges, r))
+                segs.append({"kind": "drag" if slide else "hop", "x0": px, "y0": py, "x1": t[0], "y1": t[1]})
             segs.append({"kind": "scrub", "x0": t[0], "y0": t[1], "x1": t[2], "y1": t[3]})
             cur = (t[2], t[3])
 
