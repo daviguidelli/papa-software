@@ -5814,8 +5814,15 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
             used.append(centre)
             theta = float(comb["angle_deg"])                 # the glass turns with the copper printed on it
             diag0 = th_mm[2] - ot
-            # the glass corner: the red mark if the camera sees it, else the saved point
-            ref_pt = np.asarray(mark, float) if mark is not None else ot.copy()
+            # the glass corner: the red mark if the camera sees it; else, when the copper was
+            # seen whole, the glass centred on the copper (it is printed in the middle of the
+            # glass); else the saved point
+            if mark is not None:
+                ref_pt = np.asarray(mark, float)
+            elif not comb.get("assumed_full"):
+                ref_pt = centre - regmod.rot(theta) @ (c_mm - ot)
+            else:
+                ref_pt = ot.copy()
             tr = ref_pt + regmod.rot(theta) @ diag0
             lim = _reg_limits()
             dist = float(np.linalg.norm(ref_pt - ot))
@@ -5827,8 +5834,10 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
                    "fingers": comb["fingers"]}
             if mark is not None:
                 rec["mark"] = to_px(mark)
+            elif not comb.get("assumed_full"):
+                rec["note"] = "red mark not seen: glass placed centred on the copper the camera found"
             else:
-                rec["note"] = "red mark not seen: glass placed at the saved point, turned like the copper"
+                rec["note"] = "red mark not seen and copper only partly seen: glass placed at the saved point"
             return rec
     if img is not None:
         # the copper outline was not found (glare, odd colour): look for the comb's evenly
@@ -6993,7 +7002,7 @@ def _run_find_summary() -> list[dict]:
                     off = c4.mean(0) - th.mean(0)
                     item["copper_offset_mm"] = [round(float(off[0]), 2), round(float(off[1]), 2)]
                     d = float(np.hypot(*off))
-                    if d > RUN_WARN_SHIFT_MM:
+                    if d > RUN_WARN_SHIFT_MM and not any(w_.startswith("shifted") for w_ in item["warnings"]):
                         item["warnings"].append(f"copper sits {d:.1f} mm off centre (X {off[0]:+.1f}, Y {off[1]:+.1f})")
                     item["shift_mm"] = round(max(float(item.get("shift_mm") or 0), d), 2)
                 else:
