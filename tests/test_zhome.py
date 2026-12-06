@@ -659,3 +659,16 @@ def test_slide_glass_z_can_be_typed_in(homed_cell):
     assert q["z"] == pytest.approx(47.85)
     assert c.post("/api/run/slot-glass", json={"slot": 4, "z": 10}).status_code == 400, "below the floor"
     c.post("/api/run/slot-glass", json={"slot": 4, "clear": True})
+
+
+def test_go_above_a_slide_needs_no_photo_or_array(homed_cell):
+    c = homed_cell
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+    c.post("/api/routine3x3/slot-corner", json={"slot": 8, "x": 150.0, "y": 200.0})
+    c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
+    c.post("/api/reg/settings", json={"require_confirmed": True})
+    assert c.post("/api/zhome/run").status_code == 200
+    r = c.post("/api/run/slot-above", json={"slot": 8})
+    assert r.status_code == 200, r.text
+    assert c.get("/api/machine/position").json()["z"] >= 150.0 - 1e-6
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})

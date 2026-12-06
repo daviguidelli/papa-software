@@ -4831,6 +4831,20 @@ def _slot_scrub(k: int, force: bool = False) -> dict:
     return s
 
 
+def _slot_scrub_saved(k: int) -> dict:
+    """Slot k's pattern on its saved slot point, no camera at all (+ the slide
+    correction). For positioning by hand on any slide, array or not."""
+    cell = next((c for c in _grid_plan({"slots": [k]})["cells"] if c["slot"] == k), None)
+    if cell is None or cell["corner"] is None:
+        raise HTTPException(400, f"Slot {k} has no saved position yet (Setup, Positions & heights).")
+    ot = cell["corner"]
+    z = _run_heights()["glass"]["z"] or 0.0
+    s = regmod.corrected_settings(_slot_settings(k), ot, ot, 0.0, hub.machine.axes, float(z), _reg_ref())
+    dx, dy = _slide_nudge()
+    s["start"] = {**s["start"], "x": round(float(s["start"]["x"]) + dx, 4), "y": round(float(s["start"]["y"]) + dy, 4)}
+    return s
+
+
 def _slide_nudge() -> tuple[float, float]:
     v = (hub.cal.raw.get("run") or {}).get("slide_nudge") or [0.0, 0.0]
     try:
@@ -7423,9 +7437,8 @@ def run_slot_above(payload: dict) -> dict:
     p = hub.printer.position()
     if not all(a in p.homed for a in "xyz"):
         raise HTTPException(400, "Home X and Y and restore Z first.")
-    t = run_toolpath(k)
-    st = scrubmod.merged(_slot_scrub(k))
-    lx, ly = t["plan"]["start"]
+    st = scrubmod.merged(_slot_scrub_saved(k))       # saved slot point: no photo, no array needed
+    lx, ly = scrubmod.plan(st)["start"]
     x, y = to_machine(hub.machine.axes, float(st["start"]["x"]), float(st["start"]["y"]), lx, ly,
                       float(st.get("rotation_deg") or 0.0))
     if p.z < RUN_SAFE_Z:
