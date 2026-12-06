@@ -33,7 +33,7 @@ DEFAULTS: dict[str, Any] = {
     "start": None,            # {"x","y","z","ref"} captured by jogging
     "rotation_deg": 0.0,      # pattern turned about the start, + from +X toward +Y
     "rows_from": "bottom",
-    "detail": True,           # after the rows: lines hugging each bridge and through the gaps between them    # first row: "bottom" (bottom-left corner of the sketch, rows go up) or "top"
+    "detail": True,           # after the rows: one horizontal line through the middle of each gap between stacked bridges    # first row: "bottom" (bottom-left corner of the sketch, rows go up) or "top"
     "area": {"w": 25.0, "h": 25.0},
     "bridges": [],            # [{"id","cx","cy","l","w"}] l along x, w along y
 }
@@ -117,41 +117,26 @@ def _transposed(bridges: list[dict]) -> list[dict]:
 
 
 def _detail_ys(bridges: list[dict], r: float, h: float) -> list[float]:
-    """Rows that matter more than the even ones: tangent to each bridge's top and
-    bottom, and centred in every gap between two bridges one above the other."""
+    """The middle of each gap between a bridge and the NEXT bridge below it
+    (they overlap in x); only gaps a line of this swab fits through."""
     ys = []
-    for b in bridges:
-        ys += [b["cy"] - b["w"] / 2 - r, b["cy"] + b["w"] / 2 + r]
     for a in bridges:
-        for b in bridges:
-            if a is b or b["cy"] <= a["cy"]:
-                continue
-            if min(a["cx"] + a["l"] / 2, b["cx"] + b["l"] / 2) <= max(a["cx"] - a["l"] / 2, b["cx"] - b["l"] / 2):
-                continue                                            # not one above the other
-            lo, hi = a["cy"] + a["w"] / 2, b["cy"] - b["w"] / 2
-            if hi > lo:
-                ys.append((lo + hi) / 2)
-    return [y for y in ys if 0.0 <= y <= h]
+        below = [b for b in bridges if b is not a and b["cy"] > a["cy"]
+                 and min(a["cx"] + a["l"] / 2, b["cx"] + b["l"] / 2) > max(a["cx"] - a["l"] / 2, b["cx"] - b["l"] / 2)]
+        if not below:
+            continue
+        b = min(below, key=lambda q: q["cy"])
+        lo, hi = a["cy"] + a["w"] / 2, b["cy"] - b["w"] / 2
+        if hi - lo >= 2 * r - 1e-6:
+            ys.append((lo + hi) / 2)
+    return sorted(y for y in ys if 0.0 <= y <= h)
 
 
 def _detail_strokes(bridges: list[dict], r: float, w: float, h: float) -> list[tuple[float, float, float, float]]:
-    """Short lines along each bridge's left and right side (tangent to it) and
-    through the gaps between bridges side by side, clipped to what is clear."""
+    """One short horizontal line through the middle of each gap between two
+    bridges stacked one above the other, clipped to what is clear. No vertical
+    lines and nothing hugging a bridge's side."""
     out = []
-    tb = _transposed(bridges)
-    xs = []
-    for b in bridges:
-        xs.append((b["cx"] - b["l"] / 2 - r, b))
-        xs.append((b["cx"] + b["l"] / 2 + r, b))
-    for a in bridges:
-        for b in bridges:
-            if a is b or b["cx"] <= a["cx"]:
-                continue
-            if min(a["cy"] + a["w"] / 2, b["cy"] + b["w"] / 2) <= max(a["cy"] - a["w"] / 2, b["cy"] - b["w"] / 2):
-                continue
-            lo, hi = a["cx"] + a["l"] / 2, b["cx"] - b["l"] / 2
-            if hi > lo:
-                xs.append(((lo + hi) / 2, None))
     for y in _detail_ys(bridges, r, h):          # short rows near the bridges only
         near = [b for b in bridges if abs(y - b["cy"]) <= b["w"] / 2 + 2 * r + 1e-6]
         if not near:
@@ -162,14 +147,6 @@ def _detail_strokes(bridges: list[dict], r: float, w: float, h: float) -> list[t
             a, c = max(a, lo, 0.0), min(c, hi, w)
             if c - a > 0.05:
                 out.append((a, y, c, y))
-    for x, b in xs:
-        if not 0.0 <= x <= w:
-            continue
-        y0, y1 = (0.0, h) if b is None else (b["cy"] - b["w"] / 2 - r, b["cy"] + b["w"] / 2 + r)
-        for a, c in _free(x, h, tb, r):
-            a, c = max(a, y0), min(c, y1)
-            if c - a > 0.05:
-                out.append((x, a, x, c))
     return out
 
 
@@ -245,9 +222,7 @@ def plan(settings: dict[str, Any]) -> dict[str, Any]:
             if math.hypot(t[2] - px, t[3] - py) < math.hypot(t[0] - px, t[1] - py):
                 t = (t[2], t[3], t[0], t[1])
             if cur is not None and math.hypot(t[0] - px, t[1] - py) > 1e-6:
-                slide = (math.hypot(t[0] - px, t[1] - py) <= 4 * r + 1e-6
-                         and _line_clear(px, py, t[0], t[1], bridges, r))
-                segs.append({"kind": "drag" if slide else "hop", "x0": px, "y0": py, "x1": t[0], "y1": t[1]})
+                segs.append({"kind": "hop", "x0": px, "y0": py, "x1": t[0], "y1": t[1]})
             segs.append({"kind": "scrub", "x0": t[0], "y0": t[1], "x1": t[2], "y1": t[3]})
             cur = (t[2], t[3])
 

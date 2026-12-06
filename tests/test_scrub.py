@@ -126,15 +126,17 @@ def test_default_plan_starts_bottom_left_and_rows_go_up():
     assert ys == sorted(ys, reverse=True) and ys[-1] == 0.0
 
 
-def test_detail_lines_clear_the_copper_around_and_between_bridges():
+def test_detail_adds_only_horizontal_lines_through_the_gaps_between_stacked_bridges():
     from papa.ops import scrub as sc
     br = [{"cx": 12.5, "cy": y, "l": 1.0, "w": 1.0} for y in (4, 6.5, 9, 10.6, 13, 15, 17, 20)]
-    base = {**sc.DEFAULTS, "rows_from": "bottom", "area": {"w": 25, "h": 25}, "swab_mm": 1.0, "margin_mm": 0.0, "bridges": br}
+    base = {**sc.DEFAULTS, "rows_from": "bottom", "area": {"w": 25, "h": 25}, "swab_mm": 1.0,
+            "margin_mm": 0.0, "bridges": br}
     rows = sc.plan({**base, "detail": False})
     det = sc.plan({**base, "detail": True})
-    assert det["uncovered_pct"] < rows["uncovered_pct"] / 4
+    assert det["uncovered_pct"] < rows["uncovered_pct"]
     assert det["too_narrow"] and det["too_narrow"][0]["gap_mm"] == 0.6
-    for s in det["segments"]:                     # no scribing line ever comes within the line's half-width of a bridge
-        if s["kind"] == "hop":
-            continue
-        assert sc._line_clear(s["x0"], s["y0"], s["x1"], s["y1"], sc.clean_bridges(br), 0.5 - 1e-3)
+    extra = det["segments"][len(rows["segments"]):]
+    assert extra and all(s["kind"] == "hop" or s["y0"] == s["y1"] for s in extra), "no vertical scribing"
+    for s in det["segments"]:
+        if s["kind"] != "hop":
+            assert sc._line_clear(s["x0"], s["y0"], s["x1"], s["y1"], sc.clean_bridges(br), 0.5 - 1e-3)
