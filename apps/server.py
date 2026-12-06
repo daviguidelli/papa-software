@@ -5798,6 +5798,17 @@ def _reg_detect(k: int, sc: dict, used: list) -> dict:
             why_not = f"line pattern: {exc}"
     if comb is not None:
         c4 = np.asarray(comb["corners_mm"], float)           # the copper: BL, BR, TR, TL in printer mm
+        # every array is the same size: if only part was seen (one half up to the gap,
+        # glare), the copper is its full known size, centred on the glass, turned as seen
+        ext = np.asarray(regmod.array_extent(w, h, hub.machine.axes), float)
+        seen = c4.max(0) - c4.min(0)
+        if seen[0] < 0.8 * ext[0] or seen[1] < 0.7 * ext[1] or seen[0] > 1.08 * ext[0] or seen[1] > 1.08 * ext[1]:
+            th_ = np.radians(float(comb["angle_deg"]))
+            R_ = np.array([[np.cos(th_), -np.sin(th_)], [np.sin(th_), np.cos(th_)]])
+            gc = (np.asarray(mark, float) if mark is not None else ot) + R_ @ (c_mm - ot)
+            hx, hy = ext / 2
+            c4 = np.array([gc + R_ @ np.array(v) for v in ((-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy))])
+            comb = {**comb, "corners_mm": c4.round(3).tolist(), "assumed_full": True}
         centre = c4.mean(0)
         if not any(np.linalg.norm(centre - u) < 2.0 for u in used):
             used.append(centre)
