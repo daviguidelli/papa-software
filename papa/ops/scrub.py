@@ -33,6 +33,8 @@ DEFAULTS: dict[str, Any] = {
     "start": None,            # {"x","y","z","ref"} captured by jogging
     "rotation_deg": 0.0,      # pattern turned about the start, + from +X toward +Y
     "rows_from": "bottom",
+    "path": "rows",           # "rows": raster the whole area; "squares": only square rings around each bridge
+    "rings": 1,               # squares: rings per bridge, each one row spacing further out
     "detail": True,           # after the rows: one horizontal line through the middle of each gap between stacked bridges    # first row: "bottom" (bottom-left corner of the sketch, rows go up) or "top"
     "area": {"w": 25.0, "h": 25.0},
     "bridges": [],            # [{"id","cx","cy","l","w"}] l along x, w along y
@@ -41,6 +43,7 @@ DEFAULTS: dict[str, Any] = {
 ROWS_FROM = ("bottom", "top")
 
 RANGES = {
+    "rings": (1, 10),
     "swab_mm": (0.1, 10.0), "margin_mm": (0.0, 5.0), "pitch_frac": (0.2, 1.0),
     "scrub_mm_s": (0.1, 30.0), "travel_mm_s": (1.0, 150.0), "z_mm_s": (0.1, 10.0),
     "lift_mm": (0.5, 50.0),
@@ -170,6 +173,47 @@ def _too_narrow(bridges: list[dict], sw: float, margin: float) -> list[dict]:
     return out
 
 
+def _clip_segment(x0: float, y0: float, x1: float, y1: float, bridges: list[dict], r: float,
+                  step: float = 0.02) -> list[tuple[float, float, float, float]]:
+    """The parts of a straight line that stay at least r from every bridge."""
+    n = max(2, int(math.hypot(x1 - x0, y1 - y0) / step))
+    out, run = [], None
+    for i in range(n + 1):
+        t = i / n
+        px, py = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+        ok = all(_dist_to_rect(px, py, b) >= r - 1e-6 for b in bridges)
+        if ok and run is None:
+            run = (px, py)
+        if (not ok or i == n) and run is not None:
+            ex, ey = (px, py) if ok else (x0 + (x1 - x0) * (i - 1) / n, y0 + (y1 - y0) * (i - 1) / n)
+            if math.hypot(ex - run[0], ey - run[1]) > 0.05:
+                out.append((run[0], run[1], ex, ey))
+            run = None
+    return out
+
+
+def _square_strokes(bridges: list[dict], r: float, pitch: float, rings: int,
+                    w: float, h: float) -> list[list[tuple[float, float, float, float]]]:
+    """For each bridge, square rings around it (centre line r, r + pitch, ... from
+    its edges), cut where they would come within r of any bridge. One list of
+    connected strokes per ring."""
+    out = []
+    for b in bridges:
+        for i in range(max(1, int(rings))):
+            d = r + i * pitch
+            x0, x1 = b["cx"] - b["l"] / 2 - d, b["cx"] + b["l"] / 2 + d
+            y0, y1 = b["cy"] - b["w"] / 2 - d, b["cy"] + b["w"] / 2 + d
+            corners = [(x0, y1), (x1, y1), (x1, y0), (x0, y0), (x0, y1)]      # starts bottom-left
+            ring = []
+            for (ax, ay), (cx, cy) in zip(corners, corners[1:]):
+                ax, cx = min(max(ax, 0.0), w), min(max(cx, 0.0), w)
+                ay, cy = min(max(ay, 0.0), h), min(max(cy, 0.0), h)
+                ring += _clip_segment(ax, ay, cx, cy, bridges, r)
+            if ring:
+                out.append(ring)
+    return out
+
+
 def _line_clear(x0: float, y0: float, x1: float, y1: float, bridges: list[dict], r: float) -> bool:
     n = max(2, int(math.hypot(x1 - x0, y1 - y0) / 0.05))
     for i in range(n + 1):
@@ -197,6 +241,19 @@ def plan(settings: dict[str, Any]) -> dict[str, Any]:
 
     segs: list[dict] = []
     cur: tuple[float, float] | None = None
+    squares = str(st.get("path") or "rows") == "squares" and bool(bridges)
+    if squares:
+        ys = []
+        rings = _square_strokes(bridges, r, pitch, int(st.get("rings") or 1), w, h)
+        rings.sort(key=lambda rg: (-rg[0][1], rg[0][0]))          # bottom first, then left to right
+        for rg in rings:
+            for x0, y0, x1, y1 in rg:
+                if cur is None or math.hypot(x0 - cur[0], y0 - cur[1]) > 1e-3:
+                    if cur is not None:
+                        segs.append({"kind": "hop", "x0": cur[0], "y0": cur[1], "x1": x0, "y1": y0})
+                segs.append({"kind": "scrub", "x0": x0, "y0": y0, "x1": x1, "y1": y1})
+                cur = (x1, y1)
+        detail = False
     for i, y in enumerate(ys):
         free = _free(y, w, bridges, r)
         if i % 2:
@@ -257,6 +314,7 @@ def plan(settings: dict[str, Any]) -> dict[str, Any]:
     ]
     return {
         "area": {"w": w, "h": h}, "bridges": bridges, "radius_mm": r, "pitch_mm": pitch, "rows": len(ys),
+        "path": "squares" if squares else "rows",
         "too_narrow": _too_narrow(bridges, sw, margin),
         "segments": segs, "hops": hops, "scrub_mm": round(scrub_len, 2),
         "est_s": round(time_s, 1),

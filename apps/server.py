@@ -1534,6 +1534,12 @@ def scrub_settings(payload: dict) -> dict:
             if not lo <= v <= hi:
                 raise HTTPException(400, f"{key} must be {lo:g} to {hi:g}")
             updates[key] = v
+    if "path" in payload:
+        if payload["path"] not in ("rows", "squares"):
+            raise HTTPException(400, "path must be rows or squares")
+        updates["path"] = payload["path"]
+    if "rings" in updates:
+        updates["rings"] = int(updates["rings"])
     if updates:
         _patch_calibration({"scrub": updates})
     return _scrub_info()
@@ -4848,7 +4854,7 @@ def run_toolpath(slot: int) -> dict:
     except scrubmod.ScrubError as exc:
         raise HTTPException(400, str(exc)) from exc
     keep = ("area", "bridges", "radius_mm", "pitch_mm", "rows", "segments", "hops", "scrub_mm",
-            "start", "end", "uncovered_mask", "uncovered_pct", "est_s", "too_narrow")
+            "start", "end", "uncovered_mask", "uncovered_pct", "est_s", "too_narrow", "path")
     return {"slot": int(slot), "plan": {k: pl.get(k) for k in keep},
             "swab_mm": float(st["swab_mm"]), "margin_mm": float(st["margin_mm"]),
             "pitch_frac": float(st["pitch_frac"]), "rows_from": st.get("rows_from"),

@@ -948,6 +948,8 @@
       <summary><span class="label">Scrub settings</span></summary>
       <div class="fold-body">
         <div class="row">
+          <label>Path<select id="cPath"><option value="rows">Rows over the whole slide</option><option value="squares">Squares around each bridge</option></select></label>
+          <label>Rings per bridge<input type="number" id="cRings" min="1" max="10" step="1"></label>
           <label>Swab width mm<input type="number" id="cSwab" min="0.1" max="10" step="0.1"></label>
           <label>Margin mm<input type="number" id="cMargin" min="0" max="5" step="0.05"></label>
           <label>Row pitch (× width)<input type="number" id="cPitch" min="0.2" max="1" step="0.05"></label>
@@ -1661,7 +1663,7 @@ $('#sSave').onclick=()=>run('Saved motion settings',async()=>{
 {const _paint=paint;paint=function(){_paint();if(S.mode==='auto')paintAuto()}}
 /* ---------- scrub ---------- */
 let scTimer=null,scPlan=null;
-const SC_IDS=[['cSwab','swab_mm'],['cMargin','margin_mm'],['cPitch','pitch_frac'],['cScrub','scrub_mm_s'],['cTravel','travel_mm_s'],['cZ','z_mm_s'],['cLift','lift_mm']];
+const SC_IDS=[['cRings','rings'],['cSwab','swab_mm'],['cMargin','margin_mm'],['cPitch','pitch_frac'],['cScrub','scrub_mm_s'],['cTravel','travel_mm_s'],['cZ','z_mm_s'],['cLift','lift_mm']];
 function drawScrub(){
   const c=$('#scCanvas'),g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);
   const a=S.scrub;if(!a)return;
@@ -1692,6 +1694,7 @@ function paintScrub(){
   const st=a.settings,run=!!(a.status&&a.status.running);
   $('#scStart').innerHTML=a.start?`X ${fmt(a.start.x,2)} · Y ${fmt(a.start.y,2)} · Z ${fmt(a.start.z,2)}`:'<span class="muted">not set</span>';
   SC_IDS.forEach(([id,k])=>{const el=$('#'+id);if(document.activeElement!==el&&!el.dataset.dirty)el.value=st[k]});
+  if(document.activeElement!==$('#cPath'))$('#cPath').value=st.path||'rows';$('#cRings').disabled=(st.path||'rows')!=='squares';
   const lock=run||S.busy||!S.pos||!homedXY();
   $('#scSet').disabled=lock||!S.homed.includes('z');$('#scClear').disabled=lock||!a.start;
   $('#scRun').disabled=lock||!a.ready;
@@ -1734,7 +1737,7 @@ $('#scRun').onclick=()=>run('Scrub',async()=>{await post('/api/scrub/run');S.scr
 $('#scStop').onclick=async()=>{try{await post('/api/scrub/stop');log('stop requested: it ends after the current move')}catch(e){say(String(e.message||e),'err')}};
 SC_IDS.forEach(([id])=>$('#'+id).addEventListener('input',e=>{e.target.dataset.dirty='1'}));
 $('#cSave').onclick=()=>run('Saved scrub settings',async()=>{
-  const b={};SC_IDS.forEach(([id,k])=>b[k]=+$('#'+id).value);
+  const b={path:$('#cPath').value};SC_IDS.forEach(([id,k])=>b[k]=+$('#'+id).value);
   S.scrub=await post('/api/scrub/settings',b);SC_IDS.forEach(([id])=>delete $('#'+id).dataset.dirty);
   scPlan=await api('/api/scrub/plan');paintScrub();drawScrub()});
 $('#scFile').onchange=e=>{
@@ -3264,7 +3267,7 @@ function rnTpDraw(){const c=$('#rnTp');if(!c)return;const g=c.getContext('2d');g
   $('#rnTpInfo').innerHTML=`Slide ${d.slot}<br>start on the machine: X ${fmt(d.machine_start.x,2)} · Y ${fmt(d.machine_start.y,2)}<br>turn ${fmt(d.rotation_deg,2)}°`
     +(d.nudge&&(d.nudge[0]||d.nudge[1])?` · correction X ${fmt(d.nudge[0],2)} Y ${fmt(d.nudge[1],2)}`:'')
     +`<br>line width ${fmt(d.swab_mm,2)} mm · row spacing ${fmt(p.pitch_mm,2)} mm (${p.pitch_mm>d.swab_mm?'<span style="color:#ff6b6b">gaps between rows</span>':'rows overlap'})`
-    +`<br>${p.rows} rows · ${p.hops} hops · ${fmt(p.scrub_mm,0)} mm scribed · ~${fmt((p.est_s||0)/60,1)} min`
+    +`<br>${p.path==='squares'?'squares around each bridge':p.rows+' rows'} · ${p.hops} hops · ${fmt(p.scrub_mm,0)} mm scribed · ~${fmt((p.est_s||0)/60,1)} min`
     +((p.too_narrow||[]).length?`<br><span style="color:#ff6b6b">${p.too_narrow.length} gap${p.too_narrow.length>1?'s':''} narrower than the line: ${p.too_narrow.map(g=>fmt(g.gap_mm,2)+' mm').join(', ')} (needs ${fmt(p.too_narrow[0].needs_mm,2)} mm). No path of this swab can clear ${p.too_narrow.length>1?'them':'it'}.</span>`:'')+`<br>copper not touched: ${fmt(p.uncovered_pct,1)} %<br>rows start from the ${esc(d.rows_from||'bottom')}<br><span class="muted">Line width and spacing: Setup → Lines · scrub.</span>`}
 {const _pc=rnPaintCheck;rnPaintCheck=function(){_pc();if(RN.step===4)rnTpTabs()}}
 </script>

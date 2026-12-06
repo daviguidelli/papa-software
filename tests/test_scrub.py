@@ -140,3 +140,16 @@ def test_detail_adds_only_horizontal_lines_through_the_gaps_between_stacked_brid
     for s in det["segments"]:
         if s["kind"] != "hop":
             assert sc._line_clear(s["x0"], s["y0"], s["x1"], s["y1"], sc.clean_bridges(br), 0.5 - 1e-3)
+
+
+def test_squares_path_rings_each_bridge_and_never_touches_one():
+    from papa.ops import scrub as sc
+    br = [{"cx": 12.5, "cy": y, "l": 1.0, "w": 1.0} for y in (4, 6.5, 9, 10.6, 13, 15, 17, 20)]
+    for rings in (1, 2):
+        p = sc.plan({**sc.DEFAULTS, "area": {"w": 25, "h": 25}, "swab_mm": 1.0, "margin_mm": 0.2,
+                     "bridges": br, "path": "squares", "rings": rings})
+        assert p["path"] == "squares" and p["rows"] == 0
+        cut = [s for s in p["segments"] if s["kind"] != "hop"]
+        assert cut and all(s["x0"] == s["x1"] or s["y0"] == s["y1"] for s in cut), "straight sides only"
+        assert all(sc._line_clear(s["x0"], s["y0"], s["x1"], s["y1"], sc.clean_bridges(br), 0.7 - 1e-3) for s in cut)
+        assert p["start"][1] >= 19.0, "starts at the bottom bridge"
