@@ -324,7 +324,7 @@
 
     <div class="card rnStep" data-rnpanel="1" style="padding:16px;display:grid;gap:14px">
       <span class="label" style="margin:0">1 · Machine ready</span>
-      <div class="rnRow"><span class="rnMark" id="rnM1a"></span><div><b>Home X and Y</b><div class="muted rnSub">Z rises to 150 mm first. If Z is not known (after an E-STOP or a restart) it refuses: press Restore Z first, or raise the head by hand.</div></div><button id="rnHome">Home X Y</button></div>
+      <div class="rnRow"><span class="rnMark" id="rnM1a"></span><div><b>Home X and Y, restore Z</b> <span class="mono" id="rnLastZ"></span><div class="muted rnSub">Z rises to 150 first. After a power-cycle (Z not known) it asks you to confirm the head is still parked high, homes X Y there, then restores the last saved Z. Every run ends parked at Z 150, so that is the Z it restores.</div></div><button id="rnHome">Home X Y</button></div>
       <div class="rnRow"><span class="rnMark" id="rnM1b"></span><div><b>Restore Z</b><div class="muted rnSub">Puts back the Z the head was parked at. Skip if Z is already known.</div></div><button id="rnRestore">Restore Z</button></div>
       <div class="rnRow"><span class="rnMark" id="rnM1c"></span><div><b>Load cell position</b> <span class="mono" id="rnLcXY"></span><div class="muted rnSub">Goes above the cell at the safe height. Look: is the tip centred on it? If not, fix it in Setup → Load cell &amp; Z before going on.</div></div><button id="rnLcAbove">Go above the load cell</button></div>
       <div class="rnRow"><span class="rnMark" id="rnM1s"></span><div><b>Probe start height</b> <span class="mono" id="rnPs"></span><div class="muted rnSub">Swab in the jaws, tip over the cell, jogged to 3–5 mm above it (Setup → Load cell &amp; Z has the jog). Z home lowers fast to here, then steps down slowly. Kept the same height above the contact after every Z home.</div></div><button id="rnPsSave">Tip is 3–5 mm above: save</button></div>
@@ -443,21 +443,8 @@
 
     <div class="card rnStep" data-rnpanel="4" hidden style="padding:16px;display:grid;gap:14px">
       <span class="label" style="margin:0">4 · Check before start</span>
-      <div><b style="font-size:14px">Heights · preset</b> <span class="muted" style="font-size:12.5px">mm above the load-cell contact (Routine 2). Travel is always at Z 150.</span> <button class="sm" id="rnHEdit">Edit heights</button>
-        <div class="row" style="gap:10px;margin-top:6px;flex-wrap:wrap;align-items:flex-end">
-          <label>Glass<input type="number" step="0.01" data-rnh="slide_mm" disabled></label>
-          <label>Swab pickup<input type="number" step="0.01" data-rnh="pickup_mm" disabled></label>
-          <label>Bin<input type="number" step="0.01" data-rnh="bin_mm" disabled></label>
-        </div>
-        <div class="mono" id="rnHabs" style="font-size:12.5px;margin-top:6px"></div>
-      </div>
-      <div><b style="font-size:14px">Slide correction</b> <span class="muted" style="font-size:12.5px">added to every slide's start, mm. Left = −X, right = +X, toward the back = +Y, toward the front (south) = −Y.</span>
-        <div class="row" style="gap:10px;margin-top:6px;flex-wrap:wrap;align-items:flex-end">
-          <label>X mm<input type="number" step="0.1" id="rnNx" style="width:90px"></label>
-          <label>Y mm<input type="number" step="0.1" id="rnNy" style="width:90px"></label>
-          <button class="sm gold" id="rnNSave">Save</button><span class="mono" id="rnNMsg" style="font-size:12.5px"></span>
-        </div>
-      </div>
+      <div class="mono" id="rnSetSum" style="font-size:12.5px;line-height:1.7"></div>
+      <span class="muted" style="font-size:12px">Heights, per-slide glass Z and the slide correction are set in Setup → Load cell &amp; Z.</span>
       <div><b style="font-size:14px">Swabs</b> <span class="muted" id="rnSwabNote" style="font-size:12.5px"></span>
         <div style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;margin-top:8px">
           <div id="rnRack" style="display:grid;grid-template-columns:repeat(2,44px);gap:6px 10px"></div>
@@ -497,6 +484,24 @@
   </div>
 
   <div id="modeLc" class="stack" hidden>
+    <div class="card" style="padding:16px;display:grid;gap:14px">
+      <span class="label" style="margin:0">Run heights &amp; slide correction</span>
+      <div><b style="font-size:14px">Heights · preset</b> <span class="muted" style="font-size:12.5px">mm above the load-cell contact (Routine 2). Travel is always at Z 150.</span> <button class="sm" id="rnHEdit">Edit heights</button>
+        <div class="row" style="gap:10px;margin-top:6px;flex-wrap:wrap;align-items:flex-end">
+          <label>Glass<input type="number" step="0.01" data-rnh="slide_mm" disabled></label>
+          <label>Swab pickup<input type="number" step="0.01" data-rnh="pickup_mm" disabled></label>
+          <label>Bin<input type="number" step="0.01" data-rnh="bin_mm" disabled></label>
+        </div>
+        <div class="mono" id="rnHabs" style="font-size:12.5px;margin-top:6px"></div>
+      </div>
+      <div><b style="font-size:14px">Slide correction</b> <span class="muted" style="font-size:12.5px">added to every slide's start, mm. Left = −X, right = +X, toward the back = +Y, toward the front (south) = −Y.</span>
+        <div class="row" style="gap:10px;margin-top:6px;flex-wrap:wrap;align-items:flex-end">
+          <label>X mm<input type="number" step="0.1" id="rnNx" style="width:90px"></label>
+          <label>Y mm<input type="number" step="0.1" id="rnNy" style="width:90px"></label>
+          <button class="sm gold" id="rnNSave">Save</button><span class="mono" id="rnNMsg" style="font-size:12.5px"></span>
+        </div>
+      </div>
+    </div>
     <div class="card" style="padding:16px;display:grid;gap:12px">
       <span class="label" style="margin:0">Glass height for each slide (measure once)</span>
       <p class="note" style="margin:0">Z homed on the load cell first (Run, step 1). Pick a slide, <b>Go above</b> (rises to Z 150, then over its first scribing point), lower with <b>Z−</b> in the jog panel until the swab just touches the glass, then <b>Save</b>. Kept relative to the load-cell contact, so it stays right after every Z home. Slides not measured use the shared glass height.</p>
@@ -517,14 +522,14 @@
         <button class="gold" id="lcxSetXY">Load cell is under the tip: save X Y</button>
         <button id="smOver">Move over the load cell (X and Y only)</button>
       </div>
-      <p class="note" style="margin:0"><b>Z home:</b> Setup → <b>Autonomous (routine 2)</b> → Start up or Home Z on load cell (the demo 2 procedure). The Run tab only checks Z, it never changes it.</p>
+      <p class="note" style="margin:0"><b>Z home:</b> Run → step 1 → Home Z on load cell. During a run Z is only checked, never changed.</p>
       <div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
         <label class="rgInl">next fresh swab <input type="number" id="lcxSwab" min="1" max="24" step="1" style="width:70px"></label>
         <button class="sm" id="lcxSwabSave">Save</button>
         <span class="muted" style="font-size:12.5px">counts up by itself as swabs are used; set it back to 1 after refilling the rack</span>
       </div>
       <p class="note" id="lcxMsg" style="margin:0"></p>
-      <p class="muted" style="font-size:12.5px;margin:0">Heights (glass, pickup, bin, travel) are in <b>Positions &amp; heights</b>. Load cell zero and scale are in <b>Manual</b> → Load cell.</p>
+      <p class="muted" style="font-size:12.5px;margin:0">Load cell zero and scale are in <b>Manual</b> → Load cell.</p>
     </div>
   </div>
 
@@ -3132,7 +3137,7 @@ function rnPaintSteps(){
   document.querySelectorAll('[data-rnok]').forEach(e=>{const k=+e.dataset.rnok;e.innerHTML=rnOk(k)?'✓':''});
   for(const k of [1,2,3,4]){const b=$('#rnNext'+k);if(b)b.disabled=!rnOk(k)}
   const c=(RN.pv&&RN.pv.checks)||{};
-  $('#rnM1a').innerHTML=c.xy_homed?OK:NO;$('#rnM1b').innerHTML=c.z_known?OK:NO;$('#rnM1c').innerHTML=c.load_cell_xy?OK:NO;$('#rnM1d').innerHTML=c.z_on_cell?OK:NO;
+  $('#rnM1a').innerHTML=c.xy_homed?OK:NO;$('#rnLastZ').textContent=RN.pv&&RN.pv.last_z!=null?`last Z ${fmt(RN.pv.last_z,2)}`:'';$('#rnM1b').innerHTML=c.z_known?OK:NO;$('#rnM1c').innerHTML=c.load_cell_xy?OK:NO;$('#rnM1d').innerHTML=c.z_on_cell?OK:NO;
   const lcc=(S.cal&&S.cal.load_cell)||{};$('#rnM1s').innerHTML=lcc.z_safe_set?OK:NO;$('#rnPs').textContent=lcc.z_safe_set?`Z ${fmt(lcc.z_safe,2)}`:'not saved';
   const lc=RN.pv&&RN.pv.load_cell;$('#rnLcXY').textContent=lc&&lc.set?`X ${fmt(lc.x,2)} · Y ${fmt(lc.y,2)}`:'not saved';
   $('#rnZh').textContent=RN.zh?`contact ${fmt(RN.zh.force_n,2)} N, Z ${fmt(RN.zh.ref_z,2)} at the contact`:'';
@@ -3142,7 +3147,13 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-rnstep],[d
 $('#rnSwabIn1').onchange=rnPaintSteps;$('#rnSwabIn').onchange=rnPaintSteps;
 function rnErr(m){$('#rnErr').textContent=m?'⚠ '+m:''}
 async function rnStep1(label,fn){rnErr('');await run(label,async()=>{try{await fn()}catch(e){rnErr(label+': '+(e.message||e));throw e}});await rnPreview()}
-$('#rnHome').onclick=()=>rnStep1('Home X Y',async()=>{setPos(await post('/api/machine/home',{axes:'XY'}))});
+$('#rnHome').onclick=()=>rnStep1('Home X Y',async()=>{
+  try{setPos(await post('/api/machine/home',{axes:'XY'}))}
+  catch(e){if(!/not known/i.test(String(e.message||e)))throw e;
+    const lz=RN.pv&&RN.pv.last_z;
+    if(!confirm(`Z is not known (power-cycle or E-STOP).\n\nLast saved Z: ${lz!=null?fmt(lz,2)+' mm':'none'}. Is the head still parked up there (nothing moved it)?\n\nOK = home X Y at this height, then restore Z ${lz!=null?fmt(lz,2):''}.`))throw new Error('Not homed: raise the head first.');
+    setPos(await post('/api/machine/home',{axes:'XY',z_unknown_ok:true}))}
+  try{setPos(await post('/api/machine/restore_z',{}))}catch(e){if(!/already set/i.test(String(e.message||e)))throw e}});
 $('#rnRestore').onclick=()=>rnStep1('Restore Z',async()=>{try{const r=await post('/api/machine/restore_z',{});setPos(r)}catch(e){if(!/already set/i.test(String(e.message||e)))throw e}});
 $('#rnLcAbove').onclick=()=>rnStep1('Go above the load cell',async()=>{setPos(await post('/api/run/lc-above',{}))});
 $('#rnZhome').onclick=()=>{if(!confirm('Home Z on the load cell (Routine 2)? The head goes to the cell and steps down onto it with the swab. Keep a hand on E-STOP.'))return;
@@ -3197,6 +3208,7 @@ async function rnPreview(){const need=Math.max(0,rnChosen().length-1);if(RN.sw.l
 function rnPaintCheck(){const pv=RN.pv;if(!pv)return;const h=pv.heights||{};
   const map={glass:'slide_mm',pickup:'pickup_mm',bin:'bin_mm',safe:'safe_mm'};
   for(const [k,n] of Object.entries(map)){const el=document.querySelector(`[data-rnh="${n}"]`);if(el&&document.activeElement!==el&&h[k])el.value=h[k].offset_mm??''}
+  $('#rnSetSum').innerHTML=`Pickup Z ${h.pickup&&h.pickup.z!=null?fmt(h.pickup.z,2):'—'} · bin Z ${h.bin&&h.bin.z!=null?fmt(h.bin.z,2):'—'} · travel Z ${fmt(pv.safe_z,0)}`+(pv.slide_nudge&&(pv.slide_nudge[0]||pv.slide_nudge[1])?` · slide correction X ${fmt(pv.slide_nudge[0],2)} Y ${fmt(pv.slide_nudge[1],2)}`:'');
   $('#rnHabs').innerHTML=Object.entries(h).map(([k,v])=>`${k}: Z ${v.z==null?'—':fmt(v.z,2)}`+(v.panel_z!=null&&v.z!=null&&Math.abs(v.panel_z-v.z)>0.2?` <span style="color:#e0a030">(Heights panel says ${fmt(v.panel_z,2)}: not used)</span>`:'')).join(' · ');
   const sl=pv.slides||[],need=Math.max(0,sl.length-1),taught=pv.swabs_taught||[];
   if(pv.slide_nudge){if(document.activeElement!==$('#rnNx'))$('#rnNx').value=pv.slide_nudge[0];if(document.activeElement!==$('#rnNy'))$('#rnNy').value=pv.slide_nudge[1]}

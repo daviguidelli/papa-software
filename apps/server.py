@@ -7350,7 +7350,7 @@ def _run_build(slots: list[int], swabs: list[int]) -> dict:
             "load_cell": {"x": lc.get("x"), "y": lc.get("y"), "set": bool(lc.get("xy_set"))},
             "bin": [a["bin"]["x"], a["bin"]["y"]] if a.get("bin") else None,
             "swabs_taught": [i + 1 for i, w in enumerate(sw[:automod.SWAB_COUNT]) if w],
-            "safe_z": RUN_SAFE_Z, "slide_nudge": list(_slide_nudge()), "_jobs": jobs}
+            "safe_z": RUN_SAFE_Z, "slide_nudge": list(_slide_nudge()), "last_z": hub.guard.last_z, "_jobs": jobs}
 
 
 def _slot_glass_offsets() -> dict[str, float]:
