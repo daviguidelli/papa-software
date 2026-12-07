@@ -583,7 +583,7 @@ def test_run_uses_routine2_check_scribe_dispose_grip_and_never_changes_z(homed_c
     assert names[0] == "[slide 1] Check Z on the load cell (Z unchanged)"
     grips = [n for n in names if n.startswith("[swab")]
     assert grips and all(n.startswith("[swab 7]") for n in grips), "only the chosen swab, once, between the slides"
-    assert names.index(grips[-1]) < names.index("[slide 2] Check Z on the load cell (Z unchanged)")
+    assert names.index(grips[-1]) < names.index("[slide 2] Zero the load cell, then check Z (Z unchanged)")
     assert names[-2:] == ["Park at safe Z", "Home X and Y (at the travel height)"]
     assert len(kin(c)) <= k0 + 1, "the run never redefines Z (only the home puts Z's own value back)"
     log = srv.hub.printer._inner.log[log0:]

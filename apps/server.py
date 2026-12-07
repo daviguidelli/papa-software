@@ -7611,6 +7611,7 @@ def run_routine(payload: dict) -> dict:
                                              action="routine3x3",
                                              swab_list=[n - 1 for n in (swabs if jaws else swabs[1:])],
                                              first_swab=None if jaws else swabs[0] - 1,
+                                             zero_after_first=True,
                                              end_steps=[("Home X and Y (at the travel height)", _home_xy_keep_z)])
     except (routinemod.RoutineError, scrubmod.ScrubError) as exc:
         raise HTTPException(400, str(exc)) from exc

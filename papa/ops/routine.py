@@ -175,7 +175,8 @@ class Routine2Runner(RoutineRunner):
                    action: str = "routine3x3", swab_list: list[int] | None = None,
                    end_steps: list[tuple[str, Callable[[], None]]] | None = None,
                    first_swab: int | None = None,
-                   tare_fn: Callable[[], None] | None = None) -> threading.Thread:
+                   tare_fn: Callable[[], None] | None = None,
+                   zero_after_first: bool = False) -> threading.Thread:
         """Routine 2's sequence for any number of slides: for each slide, check
         Z on the load cell, scrub it, dispose of the swab and grip the next one
         (swab n = the taught pickup + n x the next-swab step); park at the end."""
@@ -234,8 +235,9 @@ class Routine2Runner(RoutineRunner):
             steps += tare
             steps += [(f"[swab {first_swab + 1}] {m}", f) for m, f in grip_at(first_swab)]
         for n, (label, raw) in enumerate(slides):
-            steps += [("Check Z on the load cell (Z unchanged)" if r2 else f"[{label}] Check Z on the load cell (Z unchanged)",
-                       do_check)]
+            what = ("Zero the load cell, then check Z (Z unchanged)" if zero_after_first and n > 0
+                    else "Check Z on the load cell (Z unchanged)")
+            steps += [(what if r2 else f"[{label}] {what}", do_check)]
             steps += [scrub_step(f"Scrub {label}", raw)]
             steps += [(m if r2 else f"[{label}] {m}", f) for m, f in self.auto.dispose_steps(auto_st)]
             if n < len(after):
