@@ -485,6 +485,7 @@
       <div id="rnErr" class="mono" style="font-size:13px;color:#ff6b6b"></div>
       <div id="rnZ" class="mono" style="font-size:12.5px"></div>
       <div id="rnLog" class="mono" style="font-size:12.5px;line-height:1.7"></div>
+      <div class="mono" id="rnTrace" style="font-size:12px;line-height:1.6;max-height:260px;overflow:auto"></div>
     </div>
   </div>
 
@@ -3263,6 +3264,7 @@ function rnPaint(){const j=RN.st;if(!j)return;const st=j.status;
   const zl=j.zlog||[],lz=j.last_zcal;
   $('#rnZ').innerHTML=zl.map(z=>`${esc(z.slide)}: Z check drift ${z.contact_moved_mm>=0?'+':''}${fmt(z.contact_moved_mm,2)} mm, ${fmt(z.force_n,2)} N`).join('<br>')
     ||(lz?`Last Z check: drift ${lz.contact_moved_mm>=0?'+':''}${fmt(lz.contact_moved_mm,2)} mm, ${fmt(lz.force_n,2)} N`:'');
+  const tr=j.trace;$('#rnTrace').innerHTML=tr&&tr.readings&&tr.readings.length?`<b>Z check ${tr.check} readings</b> (${tr.tared?'zeroed at the start':'saved zero kept'}):<br>`+tr.readings.map(q=>`<span style="color:${q.n<0?'#ff6b6b':q.what==='confirm'?'#3cc8e6':'#ccc'}">Z ${fmt(q.z,2)} → ${q.n>=0?'+':''}${fmt(q.n,3)} N${q.what==='step'?'':' ('+q.what+')'}</span>`).join('<br>'):'';
   if(!st){$('#rnLog').innerHTML='';return}
   const steps=st.steps||[],done=steps.filter(x=>x.state==='done').length,cur=steps.find(x=>x.state==='running'),bad=steps.find(x=>x.state==='failed');
   if(st.error)rnErr(st.error+(bad?`  (at: ${bad.name})`:''));

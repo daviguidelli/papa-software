@@ -44,6 +44,7 @@ FINE_STEP_MM = 0.1
 PLAUSIBLE_N = 20.0    # the cell is rated 9.8 N; anything past this is a chip glitch
 MAX_JUMP_N = 3.0      # a real 0.25 mm step stays under this; glitches are hundreds of N
 GLITCH_RETRIES = 10
+LAST_TRACE: list[dict] = []   # every reading of the last probe: Z and N, for the Run status
 NEG_STOP_N = 0.3      # a reading this far below zero is never real force: stop
 NEG_AFTER_TOUCH_N = 0.1   # once the swab has touched, any reading below -this means the cell lost it
 
@@ -91,6 +92,7 @@ def calibrate_z(
     backoff_mm: float = 0.5,
     z_speed_mm_s: float = 10.0,
     fine_below_z: float | None = None,
+    tare: bool = True,
 ) -> ZCalResult:
     if abort_force_n <= target_force_n:
         raise ValueError("abort force must exceed target force")
@@ -104,7 +106,10 @@ def calibrate_z(
     if printer.position().z > z_safe + 1e-6:
         printer.move(z=z_safe, speed_mm_s=z_speed_mm_s)
     getattr(loadcell, "settle", lambda: True)()   # skip the start-up spikes before zeroing
-    loadcell.tare()
+    if tare:
+        loadcell.tare()
+    del LAST_TRACE[:]
+    LAST_TRACE.append({"z": round(printer.position().z, 3), "n": round(float(loadcell.newtons()), 3), "what": "start"})
 
     travelled = 0.0
     hits = 0
@@ -125,6 +130,7 @@ def calibrate_z(
         z_now = prev_z - step
         try:
             force = _steady_force(loadcell, prev_f)
+            LAST_TRACE.append({"z": round(z_now, 3), "n": round(force, 3), "what": "step"})
         except Exception:
             printer.move(z=z_safe, speed_mm_s=z_speed_mm_s)       # never leave the head pressing
             raise
@@ -171,6 +177,7 @@ def calibrate_z(
             hits = 1
             while hits < settle_readings:
                 again = _steady_force(loadcell, force)
+                LAST_TRACE.append({"z": round(z_now, 3), "n": round(again, 3), "what": "confirm"})
                 if again < target_force_n:
                     break
                 hits += 1

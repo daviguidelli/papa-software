@@ -26,6 +26,7 @@ from papa.ops import autonomous as automod
 from papa.ops import scrub as scrubmod
 from papa.ops import routine as routinemod
 from papa.ops import zhome as zhomemod
+from papa.ops import zcal as zcalmod
 from papa.ops import alignment as alignmod
 from papa.ops import reference as refmod
 from papa.ops import registration as regmod
@@ -7591,11 +7592,15 @@ def run_routine(payload: dict) -> dict:
     lc, zc, sp = hub.cal.load_cell, hub.machine.zcal, hub.machine.speeds
     jobs = b["_jobs"]
     hub.routine2.zlog = []
+    hub.routine2.trace = None
 
     def check_fn(stop):
-        r = zhomemod.check(hub.printer, hub.loadcell, lc, zc, sp, _zhome_settings(), safe, stop)
-        _patch_calibration({"zhome": {"last_check": r}})
         n = len(hub.routine2.zlog)
+        try:   # the first check keeps the saved zero; every later swab zeroes the cell at the probe start
+            r = zhomemod.check(hub.printer, hub.loadcell, lc, zc, sp, _zhome_settings(), safe, stop, tare=n > 0)
+        finally:
+            hub.routine2.trace = {"check": n + 1, "tared": n > 0, "readings": list(zcalmod.LAST_TRACE)}
+        _patch_calibration({"zhome": {"last_check": r}})
         hub.routine2.zlog.append({"slide": jobs[n][0] if n < len(jobs) else "", "swab": None,
                                   "contact_moved_mm": round(float(r["drift_mm"]), 2), "force_n": r["force_n"]})
         return r
@@ -7619,6 +7624,7 @@ def run_routine_status() -> dict:
     st = r.status.as_dict()
     return {"busy": busy, "status": st if st.get("action") in ("runall", "routine3x3") else None,
             "zlog": list(getattr(r, "zlog", []) or []), "next_swab": _run_next_swab(),
+            "trace": getattr(r, "trace", None),
             "last_zcal": _last_check_view()}
 
 

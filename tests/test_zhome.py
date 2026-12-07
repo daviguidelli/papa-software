@@ -623,6 +623,8 @@ def test_run_takes_slide_1s_swab_from_the_rack(homed_cell):
     names = [x["name"] for x in st["steps"]]
     assert names[0].startswith("[empty the jaws]")
     assert "Zero the load cell (nothing on it)" not in names
+    tr = c.get("/api/run/routine").json()["trace"]
+    assert tr["check"] == 2 and tr["tared"] and tr["readings"][-1]["what"] == "confirm"
     assert names.index("[swab 3] Open the jaws") < names.index("[slide 1] Check Z on the load cell (Z unchanged)")
     assert names.index("Scrub slide 1") < names.index("[swab 4] Open the jaws")
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
