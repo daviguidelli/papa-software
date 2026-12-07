@@ -15,7 +15,7 @@ from __future__ import annotations
 import time
 from typing import Any, Callable
 
-from papa.ops.zcal import calibrate_z
+from papa.ops.zcal import ReadingDropped, calibrate_z
 
 DEFAULTS: dict[str, Any] = {
     "ref_z": 50.0,            # what Z reads at the cell contact right after Z home
@@ -148,10 +148,18 @@ def check(printer: Any, loadcell: Any, lc: dict, zc: dict, sp: dict, st: dict, s
     stop()
     # Small steps from 1.5 mm above the known contact: a big step onto the swab
     # spikes the force (2+ N) and pushes a loosely gripped swab up the jaws.
-    r = probe(printer, loadcell, lc, zc, sp, start_z=start_z, fine_below_z=ref_z + CHECK_FINE_ABOVE_MM,
-              tare=tare)
+    retried = False
+    try:
+        r = probe(printer, loadcell, lc, zc, sp, start_z=start_z, fine_below_z=ref_z + CHECK_FINE_ABOVE_MM,
+                  tare=tare)
+    except ReadingDropped:
+        # The head is already lifted back to the probe start. One more try, zeroed fresh.
+        stop()
+        retried = True
+        r = probe(printer, loadcell, lc, zc, sp, start_z=start_z, fine_below_z=ref_z + CHECK_FINE_ABOVE_MM,
+                  tare=True)
     out = {"contact_z": round(r.contact_z, 4), "drift_mm": round(r.contact_z - ref_z, 4),
-           "force_n": round(r.force_n, 3), "steps": r.steps, "at": time.time()}
+           "force_n": round(r.force_n, 3), "steps": r.steps, "at": time.time(), "retried": retried}
     printer.move(z=safe_z, speed_mm_s=min(float(sp.get("z_lift", 10.0)), 10.0))
     return out
 

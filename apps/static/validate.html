@@ -3262,7 +3262,7 @@ async function rnLoad(){try{const j=await api('/api/scrub');const st=j.settings|
 function rnPaint(){const j=RN.st;if(!j)return;const st=j.status;
   $('#rnZnow').textContent=S.pos?`Z now ${fmt(S.pos[2],2)}`:'';
   const zl=j.zlog||[],lz=j.last_zcal;
-  $('#rnZ').innerHTML=zl.map(z=>`${esc(z.slide)}: Z check drift ${z.contact_moved_mm>=0?'+':''}${fmt(z.contact_moved_mm,2)} mm, ${fmt(z.force_n,2)} N`).join('<br>')
+  $('#rnZ').innerHTML=zl.map(z=>`${esc(z.slide)}: Z check drift ${z.contact_moved_mm>=0?'+':''}${fmt(z.contact_moved_mm,2)} mm, ${fmt(z.force_n,2)} N${z.retried?' <span style="color:#e0a030">(reading dropped once: re-zeroed and probed again)</span>':''}`).join('<br>')
     ||(lz?`Last Z check: drift ${lz.contact_moved_mm>=0?'+':''}${fmt(lz.contact_moved_mm,2)} mm, ${fmt(lz.force_n,2)} N`:'');
   const tr=j.trace;$('#rnTrace').innerHTML=tr&&tr.readings&&tr.readings.length?`<b>Z check ${tr.check} readings</b> (${tr.tared?'zeroed at the start':'saved zero kept'}):<br>`+tr.readings.map(q=>`<span style="color:${q.n<0?'#ff6b6b':q.what==='confirm'?'#3cc8e6':'#ccc'}">Z ${fmt(q.z,2)} → ${q.n>=0?'+':''}${fmt(q.n,3)} N${q.what==='step'?'':' ('+q.what+')'}</span>`).join('<br>'):'';
   if(!st){$('#rnLog').innerHTML='';return}

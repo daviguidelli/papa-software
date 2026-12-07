@@ -7602,7 +7602,8 @@ def run_routine(payload: dict) -> dict:
             hub.routine2.trace = {"check": n + 1, "tared": n > 0, "readings": list(zcalmod.LAST_TRACE)}
         _patch_calibration({"zhome": {"last_check": r}})
         hub.routine2.zlog.append({"slide": jobs[n][0] if n < len(jobs) else "", "swab": None,
-                                  "contact_moved_mm": round(float(r["drift_mm"]), 2), "force_n": r["force_n"]})
+                                  "contact_moved_mm": round(float(r["drift_mm"]), 2), "force_n": r["force_n"],
+                                  "retried": bool(r.get("retried"))})
         return r
 
     try:

@@ -22,6 +22,10 @@ class OverForce(RuntimeError):
     """Abort force exceeded. Protects the cell, which is easily overloaded."""
 
 
+class ReadingDropped(OverForce):
+    """The reading fell below zero while pressing: not real force."""
+
+
 @dataclass(frozen=True)
 class ZCalResult:
     contact_z: float        # Z where the force crosses the target, interpolated between two steps
@@ -43,13 +47,14 @@ SLOW_FROM_N = 0.3     # first touch: switch to fine steps
 FINE_STEP_MM = 0.1
 PLAUSIBLE_N = 20.0    # the cell is rated 9.8 N; anything past this is a chip glitch
 MAX_JUMP_N = 3.0      # a real 0.25 mm step stays under this; glitches are hundreds of N
+FINE_JUMP_N = 1.0     # a 0.1 mm step (or a re-read at the same Z) changes the force by ~0.5 N at most
 GLITCH_RETRIES = 10
 LAST_TRACE: list[dict] = []   # every reading of the last probe: Z and N, for the Run status
 NEG_STOP_N = 0.3      # a reading this far below zero is never real force: stop
 NEG_AFTER_TOUCH_N = 0.1   # once the swab has touched, any reading below -this means the cell lost it
 
 
-def _steady_force(loadcell, prev_f: float) -> float:
+def _steady_force(loadcell, prev_f: float, max_jump: float = MAX_JUMP_N) -> float:
     """A reading the probe can trust. The HX711 sometimes spits out wild values
     (hundreds of N). Real force changes a little per step, so a reading far from
     the last one is read again; only a value that stays put is believed."""
@@ -67,7 +72,7 @@ def _steady_force(loadcell, prev_f: float) -> float:
             wake()
             getattr(loadcell, "settle", lambda: True)()
             f = loadcell.newtons()
-        if abs(f - prev_f) <= MAX_JUMP_N:
+        if abs(f - prev_f) <= max_jump:
             return f
         if abs(f) <= PLAUSIBLE_N and last is not None and abs(f - last) <= 0.2:   # two agreeing, possible reads: real
             return f
@@ -129,7 +134,7 @@ def calibrate_z(
         steps += 1
         z_now = prev_z - step
         try:
-            force = _steady_force(loadcell, prev_f)
+            force = _steady_force(loadcell, prev_f, FINE_JUMP_N if (touched or step <= FINE_STEP_MM + 1e-9) else MAX_JUMP_N)
             LAST_TRACE.append({"z": round(z_now, 3), "n": round(force, 3), "what": "step"})
         except Exception:
             printer.move(z=z_safe, speed_mm_s=z_speed_mm_s)       # never leave the head pressing
@@ -146,7 +151,7 @@ def calibrate_z(
             touched = True
         if touched and force < -NEG_AFTER_TOUCH_N:
             printer.move(z=z_safe, speed_mm_s=z_speed_mm_s)
-            raise OverForce(
+            raise ReadingDropped(
                 f"the load cell dropped to {force:.3f} N while the swab was "
                 f"pressing on it. A real press never reads below zero, so the "
                 "reading cannot be trusted and the head was lifted instead of pressing harder. Check the cell's "
@@ -176,7 +181,7 @@ def calibrate_z(
             cross = (prev_z, prev_f, z_now, force)
             hits = 1
             while hits < settle_readings:
-                again = _steady_force(loadcell, force)
+                again = _steady_force(loadcell, force, FINE_JUMP_N)
                 LAST_TRACE.append({"z": round(z_now, 3), "n": round(again, 3), "what": "confirm"})
                 if again < target_force_n:
                     break
