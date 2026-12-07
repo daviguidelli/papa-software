@@ -44,6 +44,8 @@ FINE_STEP_MM = 0.1
 PLAUSIBLE_N = 20.0    # the cell is rated 9.8 N; anything past this is a chip glitch
 MAX_JUMP_N = 3.0      # a real 0.25 mm step stays under this; glitches are hundreds of N
 GLITCH_RETRIES = 10
+NEG_STOP_N = 0.3      # a reading this far below zero is never real force: stop
+NEG_AFTER_TOUCH_N = 0.1   # once the swab has touched, any reading below -this means the cell lost it
 
 
 def _steady_force(loadcell, prev_f: float) -> float:
@@ -110,6 +112,7 @@ def calibrate_z(
     prev_f = 0.0
     cross: tuple[float, float, float, float] | None = None
     fine = False
+    touched = False
     while travelled < max_travel_mm:
         # Big steps through air, small ones once the swab starts to touch, so
         # the fast approach cannot overshoot into the abort force.
@@ -131,7 +134,18 @@ def calibrate_z(
                 f"{abort_force_n:.3f} N"
             )
 
-        if force <= -target_force_n:
+        if force >= SLOW_FROM_N:
+            touched = True
+        if touched and force < -NEG_AFTER_TOUCH_N:
+            printer.move(z=z_safe, speed_mm_s=z_speed_mm_s)
+            raise OverForce(
+                f"the load cell dropped to {force:.3f} N while the swab was "
+                f"pressing on it. A real press never reads below zero, so the "
+                "reading cannot be trusted and the head was lifted instead of pressing harder. Check the cell's "
+                "wires and mount, then Tare with nothing on it and try again."
+            )
+
+        if force <= -NEG_STOP_N:
             printer.move(z=z_safe, speed_mm_s=z_speed_mm_s)
             raise GripFailed(
                 f"the load cell reads {force:.3f} N while pressed: the sign is backwards. "
