@@ -21,3 +21,16 @@ def test_negative_mid_press_lifts():
         zcal.calibrate_z(p, LC(p,None), cell_x=0, cell_y=0, z_safe=60, step_mm=0.5, target_force_n=1.1,
                          abort_force_n=3.0, max_travel_mm=8, approach_speed_mm_s=5)
     assert p.z==60
+
+
+class Stiff(LC):
+    def newtons(s, samples=5):
+        return max(0.0, 55.0 - s.p.z) * 5.0     # 0.5 mm into the swab = 2.5 N
+
+
+def test_check_comes_down_in_small_steps_near_the_known_contact():
+    kw = dict(cell_x=0, cell_y=0, z_safe=59.75, step_mm=0.5, target_force_n=1.1, abort_force_n=3.0,
+              max_travel_mm=8, approach_speed_mm_s=5)
+    p = P()
+    r = zcal.calibrate_z(p, Stiff(p, None), fine_below_z=56.5, **kw)
+    assert r.force_n < 1.7, "no big step onto the swab"

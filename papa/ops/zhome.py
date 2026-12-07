@@ -109,7 +109,7 @@ def patch_for(st: dict, auto_raw: dict, scrub_raw: dict, ref: str) -> dict:
 
 
 def probe(printer: Any, loadcell: Any, lc: dict, zc: dict, sp: dict, *, start_z: float,
-          speed: float | None = None, step: float | None = None):
+          speed: float | None = None, step: float | None = None, fine_below_z: float | None = None):
     return calibrate_z(
         printer, loadcell,
         cell_x=lc["x"], cell_y=lc["y"], z_safe=start_z,
@@ -117,7 +117,7 @@ def probe(printer: Any, loadcell: Any, lc: dict, zc: dict, sp: dict, *, start_z:
         step_mm=step or zc["step_mm"], max_travel_mm=zc["max_travel_mm"],
         approach_speed_mm_s=speed or sp["z_approach"], travel_speed_mm_s=sp["travel"],
         settle_readings=int(zc.get("settle_readings", 3)), backoff_mm=zc.get("backoff_mm", 0.5),
-        z_speed_mm_s=min(float(sp.get("z_lift", 10.0)), 10.0),
+        z_speed_mm_s=min(float(sp.get("z_lift", 10.0)), 10.0), fine_below_z=fine_below_z,
     )
 
 
@@ -130,6 +130,9 @@ def declare(printer: Any, ref_z: float, probe_z: float, contact_z: float) -> flo
     return new_z
 
 
+CHECK_FINE_ABOVE_MM = 1.5
+
+
 def check(printer: Any, loadcell: Any, lc: dict, zc: dict, sp: dict, st: dict, safe_z: float,
           stop: Callable[[], None] = lambda: None) -> dict:
     """Probe the cell with the swab now in the jaws. Z is not changed."""
@@ -140,7 +143,9 @@ def check(printer: Any, loadcell: Any, lc: dict, zc: dict, sp: dict, st: dict, s
     if printer.position().z < safe_z - 1e-6:
         printer.move(z=safe_z, speed_mm_s=min(float(sp.get("z_lift", 10.0)), 10.0))
     stop()
-    r = probe(printer, loadcell, lc, zc, sp, start_z=start_z)
+    # Small steps from 1.5 mm above the known contact: a big step onto the swab
+    # spikes the force (2+ N) and pushes a loosely gripped swab up the jaws.
+    r = probe(printer, loadcell, lc, zc, sp, start_z=start_z, fine_below_z=ref_z + CHECK_FINE_ABOVE_MM)
     out = {"contact_z": round(r.contact_z, 4), "drift_mm": round(r.contact_z - ref_z, 4),
            "force_n": round(r.force_n, 3), "steps": r.steps, "at": time.time()}
     printer.move(z=safe_z, speed_mm_s=min(float(sp.get("z_lift", 10.0)), 10.0))

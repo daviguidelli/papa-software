@@ -90,6 +90,7 @@ def calibrate_z(
     settle_readings: int = 3,
     backoff_mm: float = 0.5,
     z_speed_mm_s: float = 10.0,
+    fine_below_z: float | None = None,
 ) -> ZCalResult:
     if abort_force_n <= target_force_n:
         raise ValueError("abort force must exceed target force")
@@ -116,7 +117,8 @@ def calibrate_z(
     while travelled < max_travel_mm:
         # Big steps through air, small ones once the swab starts to touch, so
         # the fast approach cannot overshoot into the abort force.
-        step = step_mm if (prev_f < SLOW_FROM_N and not fine) else min(step_mm, FINE_STEP_MM)
+        near = fine_below_z is not None and prev_z - step_mm < fine_below_z   # close to where it touched last time
+        step = step_mm if (prev_f < SLOW_FROM_N and not fine and not near) else min(step_mm, FINE_STEP_MM)
         printer.move_relative(dz=-step, speed_mm_s=approach_speed_mm_s)
         travelled += step
         steps += 1
