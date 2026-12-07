@@ -4825,7 +4825,7 @@ def _slot_scrub(k: int, force: bool = False) -> dict:
     else:
         s = regmod.corrected_settings(_slot_settings(k), ot, ot, 0.0, hub.machine.axes, float(z), _reg_ref())
     s["start"] = {**s["start"], "ref": hub.guard.ref}
-    dx, dy = _slide_nudge()
+    dx, dy = _slide_nudge(k)
     if dx or dy:                      # one correction for every slide, in printer mm (+X right, +Y back)
         s["start"] = {**s["start"], "x": round(float(s["start"]["x"]) + dx, 4), "y": round(float(s["start"]["y"]) + dy, 4)}
     return s
@@ -4840,17 +4840,67 @@ def _slot_scrub_saved(k: int) -> dict:
     ot = cell["corner"]
     z = _run_heights()["glass"]["z"] or 0.0
     s = regmod.corrected_settings(_slot_settings(k), ot, ot, 0.0, hub.machine.axes, float(z), _reg_ref())
-    dx, dy = _slide_nudge()
+    dx, dy = _slide_nudge(k)
     s["start"] = {**s["start"], "x": round(float(s["start"]["x"]) + dx, 4), "y": round(float(s["start"]["y"]) + dy, 4)}
     return s
 
 
-def _slide_nudge() -> tuple[float, float]:
+def _slot_nudges() -> dict[str, list[float]]:
+    out = {}
+    for k, v in ((hub.cal.raw.get("run") or {}).get("slot_nudge") or {}).items():
+        try:
+            out[str(int(k))] = [float(v[0]), float(v[1])]
+        except (TypeError, ValueError, IndexError):
+            pass
+    return out
+
+
+def _slide_nudge(k: int | None = None) -> tuple[float, float]:
+    """The shared slide correction, plus slide k's own correction if given."""
     v = (hub.cal.raw.get("run") or {}).get("slide_nudge") or [0.0, 0.0]
     try:
-        return float(v[0]), float(v[1])
+        dx, dy = float(v[0]), float(v[1])
     except (TypeError, ValueError, IndexError):
-        return 0.0, 0.0
+        dx, dy = 0.0, 0.0
+    if k is not None:
+        own = _slot_nudges().get(str(int(k)))
+        if own:
+            dx, dy = dx + own[0], dy + own[1]
+    return dx, dy
+
+
+@app.get("/api/run/slot-nudge")
+def run_slot_nudge_get() -> dict:
+    """Each slide's own X/Y correction (mm, +X right, +Y back), where each slide
+    sits on the bed (its saved slot point) and the shared correction."""
+    own = _slot_nudges()
+    cells = {c["slot"]: c for c in _grid_plan({"slots": list(range(1, 10))})["cells"]}
+    return {"shared": list(_slide_nudge()),
+            "slots": [{"slot": k, "nudge": own.get(str(k), [0.0, 0.0]),
+                       "xy": cells[k]["corner"] if k in cells else None} for k in range(1, 10)]}
+
+
+@app.post("/api/run/slot-nudge")
+def run_slot_nudge(payload: dict) -> dict:
+    """{slot, dx, dy}: slide k's own correction in printer mm, added to where that
+    slide is scribed (on top of the camera and the shared correction). Saved."""
+    hub.require_idle()
+    k = int(payload.get("slot") or 0)
+    if not 1 <= k <= 9:
+        raise HTTPException(400, "Slot 1 to 9.")
+    try:
+        dx, dy = float(payload.get("dx", 0)), float(payload.get("dy", 0))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(400, "dx and dy in mm") from exc
+    if abs(dx) > 5 or abs(dy) > 5:
+        raise HTTPException(400, "A per-slide correction over 5 mm is a setup problem, not a nudge.")
+    own = _slot_nudges()
+    if abs(dx) < 1e-9 and abs(dy) < 1e-9:
+        own.pop(str(k), None)
+    else:
+        own[str(k)] = [round(dx, 3), round(dy, 3)]
+    _patch_calibration({"run": {**(hub.cal.raw.get("run") or {}), "slot_nudge": own}})
+    return run_slot_nudge_get()
 
 
 @app.get("/api/run/toolpath")
@@ -4873,7 +4923,8 @@ def run_toolpath(slot: int) -> dict:
             "swab_mm": float(st["swab_mm"]), "margin_mm": float(st["margin_mm"]),
             "pitch_frac": float(st["pitch_frac"]), "rows_from": st.get("rows_from"),
             "machine_start": {"x": sc_["start"]["x"], "y": sc_["start"]["y"]},
-            "rotation_deg": float(sc_.get("rotation_deg") or 0.0), "nudge": list(_slide_nudge())}
+            "rotation_deg": float(sc_.get("rotation_deg") or 0.0), "nudge": list(_slide_nudge(int(slot))),
+            "slot_nudge": _slot_nudges().get(str(int(slot)), [0.0, 0.0])}
 
 
 @app.post("/api/run/slide-nudge")

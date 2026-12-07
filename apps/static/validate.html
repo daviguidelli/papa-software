@@ -501,6 +501,10 @@
           <button class="sm gold" id="rnNSave">Save</button><span class="mono" id="rnNMsg" style="font-size:12.5px"></span>
         </div>
       </div>
+      <div><b style="font-size:14px">Correction for each slide</b> <span class="muted" style="font-size:12.5px">mm, added on top of the camera and the shared correction for that slide only. Laid out like the bed (from the saved slide positions). Left = −X, right = +X, back = +Y, front = −Y. Type, then Enter or click away: it saves.</span>
+        <div id="snGrid" style="display:grid;grid-template-columns:repeat(3,minmax(0,190px));gap:8px;margin-top:8px"></div>
+        <span class="mono" id="snMsg" style="font-size:12.5px"></span>
+      </div>
     </div>
     <div class="card" style="padding:16px;display:grid;gap:12px">
       <span class="label" style="margin:0">Each slide · corner X Y and glass Z (set one at a time)</span>
@@ -2246,7 +2250,7 @@ function setMode(m){
   $('#setupBar').hidden=top!=='setup';
   document.querySelector('.layout').classList.toggle('norail',m==='run');
   $('#modeManual').hidden=m!=='manual';$('#modeAuto').hidden=m!=='auto';$('#modeScrub').hidden=m!=='scrub';$('#modeAlign').hidden=m!=='align';$('#modeRun').hidden=m!=='run';$('#modeCal').hidden=m!=='cal';$('#modeLc').hidden=m!=='lc';if(m!=='cal'&&typeof calLiveStop==='function')calLiveStop();
-  if(m!=='manual'){if(!['auto','scrub','align','run','cal','lc'].includes(S.tab))prevTab=S.tab;S.tab=m;setWatch(false);camStop();m==='auto'?(loadAuto(),loadR1(),loadR2()):m==='scrub'?loadScrub():m==='run'?(ruLoad(),smLoad(),rnLoad()):m==='lc'?(ruLoad(),rnLoad(),sgLoad()):m==='cal'?(ruLoad(),calLoad(),htLoad(),(typeof gsLoadA==='function'&&!GS.aCorners&&gsLoadA())):(loadAlign(),loadRef(),alCamLoad())}
+  if(m!=='manual'){if(!['auto','scrub','align','run','cal','lc'].includes(S.tab))prevTab=S.tab;S.tab=m;setWatch(false);camStop();m==='auto'?(loadAuto(),loadR1(),loadR2()):m==='scrub'?loadScrub():m==='run'?(ruLoad(),smLoad(),rnLoad()):m==='lc'?(ruLoad(),rnLoad(),sgLoad(),snLoad()):m==='cal'?(ruLoad(),calLoad(),htLoad(),(typeof gsLoadA==='function'&&!GS.aCorners&&gsLoadA())):(loadAlign(),loadRef(),alCamLoad())}
   else{const t=document.querySelector('.tab[data-tab="'+prevTab+'"]');S.tab='';if(t)t.click()}
 }
 document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>{if(S.mode!==b.dataset.mode)setMode(b.dataset.mode)});
@@ -3199,7 +3203,8 @@ var SG={sel:+LS.get('sgSel',1)||1,d:null};
 async function sgLoad(){try{SG.d=await api('/api/run/slot-glass')}catch(e){}try{SG.g=await api('/api/routine3x3')}catch(e){}sgPaint()}
 function sgCell(k){return SG.g&&(SG.g.cells||[]).find(x=>x.slot===k)}
 function sgPaint(){const d=SG.d;if(!d||!$('#sgGrid'))return;
-  $('#sgGrid').innerHTML=[7,8,9,4,5,6,1,2,3].map(k=>{const q=d.slots.find(x=>x.slot===k)||{};const own=q.offset_mm!=null;
+  const ord=(SG.g&&SG.g.cells)?bedOrder(SG.g.cells.map(c=>({slot:c.slot,xy:c.corner}))):[9,8,7,6,5,4,3,2,1];
+  $('#sgGrid').innerHTML=ord.map(k=>{const q=d.slots.find(x=>x.slot===k)||{};const own=q.offset_mm!=null;
     const zs=d.shared_offset_mm!=null?d.ref_z+d.shared_offset_mm:null;
     const c=sgCell(k),xy=c&&c.corner;
     return `<button data-sgslot="${k}" style="text-align:left;padding:8px 10px;min-height:0;line-height:1.5;${k===SG.sel?'outline:2px solid var(--ink)':''}"><b style="font-size:15px">${k}</b> <span class="mono" style="font-size:11.5px;color:${c&&c.own?'#5ad65a':'#888'}">${xy?`X ${fmt(xy[0],2)} Y ${fmt(xy[1],2)}`:'X Y —'}</span><br><span class="mono" style="font-size:11.5px;${own?'color:#5ad65a':'color:#888'}">${own?`Z ${fmt(q.z,2)}`:`Z ${zs!=null?fmt(zs,2):'—'} shared`}</span></button>`}).join('');
@@ -3301,11 +3306,29 @@ function rnTpDraw(){const c=$('#rnTp');if(!c)return;const g=c.getContext('2d');g
   g.fillStyle='#f87171';g.beginPath();g.arc(X(p.end[0]),Y(p.end[1]),6,0,7);g.fill();
   g.fillStyle='#bbb';g.font='11px monospace';g.fillText(`${fmt(A.w,1)} × ${fmt(A.h,1)} mm`,pad,12);
   $('#rnTpInfo').innerHTML=`Slide ${d.slot}<br>start on the machine: X ${fmt(d.machine_start.x,2)} · Y ${fmt(d.machine_start.y,2)}<br>turn ${fmt(d.rotation_deg,2)}°`
-    +(d.nudge&&(d.nudge[0]||d.nudge[1])?` · correction X ${fmt(d.nudge[0],2)} Y ${fmt(d.nudge[1],2)}`:'')
+    +(d.nudge&&(d.nudge[0]||d.nudge[1])?` · correction X ${fmt(d.nudge[0],2)} Y ${fmt(d.nudge[1],2)}`+(d.slot_nudge&&(d.slot_nudge[0]||d.slot_nudge[1])?` (this slide X ${fmt(d.slot_nudge[0],2)} Y ${fmt(d.slot_nudge[1],2)})`:''):'')
     +`<br>line width ${fmt(d.swab_mm,2)} mm · row spacing ${fmt(p.pitch_mm,2)} mm (${p.pitch_mm>d.swab_mm?'<span style="color:#ff6b6b">gaps between rows</span>':'rows overlap'})`
     +`<br>${p.path==='squares'?'squares around each bridge':p.rows+' rows'} · ${p.hops} hops · ${fmt(p.scrub_mm,0)} mm scribed · ~${fmt((p.est_s||0)/60,1)} min`
     +((p.too_narrow||[]).length?`<br><span style="color:#ff6b6b">${p.too_narrow.length} gap${p.too_narrow.length>1?'s':''} narrower than the line: ${p.too_narrow.map(g=>fmt(g.gap_mm,2)+' mm').join(', ')} (needs ${fmt(p.too_narrow[0].needs_mm,2)} mm). No path of this swab can clear ${p.too_narrow.length>1?'them':'it'}.</span>`:'')+`<br>copper not touched: ${fmt(p.uncovered_pct,1)} %<br>rows start from the ${esc(d.rows_from||'bottom')}<br><span class="muted">Line width and spacing: Setup → Lines · scrub.</span>`}
 {const _pc=rnPaintCheck;rnPaintCheck=function(){_pc();if(RN.step===4)rnTpTabs()}}
+
+// ---- per-slide correction + bed layout shared by the Setup grids
+function bedOrder(cells){const c=cells.filter(x=>x.xy);if(c.length<9)return [9,8,7,6,5,4,3,2,1];
+  const byY=[...c].sort((a,b)=>b.xy[1]-a.xy[1]);const rows=[byY.slice(0,3),byY.slice(3,6),byY.slice(6,9)];
+  return rows.flatMap(r=>r.sort((a,b)=>a.xy[0]-b.xy[0]).map(x=>x.slot))}
+var SN={d:null};
+async function snLoad(){try{SN.d=await api('/api/run/slot-nudge')}catch(e){return}snPaint();if(typeof sgPaint==='function')sgPaint()}
+function snPaint(){const d=SN.d,el=$('#snGrid');if(!d||!el)return;const ord=bedOrder(d.slots);
+  if(el.querySelector('input:focus'))return;
+  el.innerHTML=ord.map(k=>{const q=d.slots.find(x=>x.slot===k),n=q.nudge,on=n[0]||n[1];
+    return `<div style="border:1px solid ${on?'#5ad65a':'var(--line)'};padding:8px;display:grid;gap:4px"><b style="font-size:15px">Slide ${k}</b>
+      <div class="row" style="gap:6px"><label class="rgInl">X <input type="number" step="0.05" data-snx="${k}" value="${n[0]}" style="width:64px"></label><label class="rgInl">Y <input type="number" step="0.05" data-sny="${k}" value="${n[1]}" style="width:64px"></label></div></div>`}).join('')}
+async function snSave(k){const x=parseFloat($(`[data-snx="${k}"]`).value)||0,y=parseFloat($(`[data-sny="${k}"]`).value)||0;
+  try{SN.d=await post('/api/run/slot-nudge',{slot:k,dx:x,dy:y});$('#snMsg').innerHTML=`<span style="color:#5ad65a">saved ✓ slide ${k}: X ${fmt(x,2)} · Y ${fmt(y,2)} mm</span>`;
+    document.activeElement&&document.activeElement.blur();snPaint();if(typeof rnPreview==='function')rnPreview()}
+  catch(e){$('#snMsg').innerHTML=`<span style="color:#ff6b6b">⚠ slide ${k} not saved: ${esc(e.message||String(e))}</span>`}}
+document.addEventListener('change',e=>{const t=e.target.closest('[data-snx],[data-sny]');if(t)snSave(+(t.dataset.snx||t.dataset.sny))});
+document.addEventListener('keydown',e=>{const t=e.target.closest&&e.target.closest('[data-snx],[data-sny]');if(t&&e.key==='Enter'){e.preventDefault();t.blur()}});
 </script>
 </body>
 </html>

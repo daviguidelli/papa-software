@@ -684,3 +684,25 @@ def test_changing_one_slot_never_moves_the_others(homed_cell):
     assert after[5] == [120.0, 150.0]
     assert all(after[k] == before[k] for k in range(1, 10) if k != 5 and before[k] is not None)
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+
+
+def test_each_slide_has_its_own_correction_on_top_of_the_shared_one(homed_cell):
+    c = homed_cell
+    srv = c.server
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+    for k, (x, y) in {1: (295.0, 63.4), 3: (193.0, 64.2), 7: (295.0, 165.2)}.items():
+        c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": k, "x": x, "y": y})
+    c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
+    a3, a1 = srv._slot_scrub(3)["start"], srv._slot_scrub(1)["start"]
+    c.post("/api/run/slide-nudge", json={"dx": 0.2, "dy": 0})
+    j = c.post("/api/run/slot-nudge", json={"slot": 3, "dx": 0, "dy": -0.5}).json()
+    assert [q["nudge"] for q in j["slots"] if q["slot"] == 3] == [[0.0, -0.5]]
+    b3, b1 = srv._slot_scrub(3)["start"], srv._slot_scrub(1)["start"]
+    assert (round(b3["x"] - a3["x"], 3), round(b3["y"] - a3["y"], 3)) == (0.2, -0.5)
+    assert (round(b1["x"] - a1["x"], 3), round(b1["y"] - a1["y"], 3)) == (0.2, 0.0), "other slides: shared only"
+    assert c.get("/api/run/toolpath?slot=3").json()["slot_nudge"] == [0.0, -0.5]
+    assert c.post("/api/run/slot-nudge", json={"slot": 3, "dx": 9}).status_code == 400
+    c.post("/api/run/slot-nudge", json={"slot": 3, "dx": 0, "dy": 0})
+    assert c.get("/api/run/slot-nudge").json()["slots"][2]["nudge"] == [0.0, 0.0]
+    c.post("/api/run/slide-nudge", json={"dx": 0, "dy": 0})
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
