@@ -445,7 +445,13 @@
       <span class="label" style="margin:0">4 · Check before start</span>
       <div class="mono" id="rnSetSum" style="font-size:12.5px;line-height:1.7"></div>
       <span class="muted" style="font-size:12px">Heights, per-slide glass Z and the slide correction are set in Setup → Load cell &amp; Z.</span>
-      <div><b style="font-size:14px">Swabs</b> <span class="muted" id="rnSwabNote" style="font-size:12.5px"></span>
+      <div><b style="font-size:14px">Swabs</b>
+        <div class="row" style="gap:14px;margin:6px 0 4px;flex-wrap:wrap;font-size:13.5px">
+          <span>First slide's swab:</span>
+          <label style="display:inline-flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0;font-size:13.5px;color:var(--ink)"><input type="radio" name="rnFirst" value="rack" id="rnFirstRack"> from the rack (empties the jaws into the bin first)</label>
+          <label style="display:inline-flex;gap:6px;align-items:center;text-transform:none;letter-spacing:0;font-size:13.5px;color:var(--ink)"><input type="radio" name="rnFirst" value="jaws" id="rnFirstJaws"> already in the jaws</label>
+        </div>
+        <span class="muted" id="rnSwabNote" style="font-size:12.5px"></span>
         <div style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;margin-top:8px">
           <div id="rnRack" style="display:grid;grid-template-columns:repeat(2,44px);gap:6px 10px"></div>
           <div class="mono" id="rnSwabList" style="font-size:12.5px;line-height:1.8"></div>
@@ -460,14 +466,14 @@
       </div>
       <div><b style="font-size:14px">The plan</b><div class="mono" id="rnPlan" style="font-size:12.5px;line-height:1.7;margin-top:6px"></div></div>
       <div id="rnProb" class="mono" style="font-size:13px;color:#ff6b6b;line-height:1.6"></div>
-      <label style="display:inline-flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:13.5px;color:var(--ink)"><input type="checkbox" id="rnSwabIn"> A swab is in the jaws now (the Z check uses it; the next swabs come from the rack)</label>
+      <span class="muted" style="font-size:12px">Before every swab pickup the load cell zeroes itself (head at Z 150, nothing on the cell). No Tare button needed.</span>
       <div class="row" style="gap:8px"><button data-rngo="3">← Back</button><button class="gold" data-rngo="5" id="rnNext4">Next: run →</button></div>
     </div>
 
     <div class="card rnStep" data-rnpanel="5" hidden style="padding:16px;display:grid;gap:14px">
       <span class="label" style="margin:0">5 · Run</span>
       <p class="note" style="margin:0" id="rnSummary"></p>
-      <p class="note" style="margin:0">For each slide: check Z on the load cell (Z is not changed) → scribe → swab into the bin → grip the next swab. Parks at the safe height at the end. Keep a hand near E-STOP.</p>
+      <p class="note" style="margin:0">For each slide: zero the load cell → grip its swab → check Z on the load cell (Z is not changed) → scribe → swab into the bin. Parks at the safe height at the end. Keep a hand near E-STOP.</p>
       <div class="row" style="gap:10px;flex-wrap:wrap">
         <button data-rngo="4">← Back</button>
         <button class="gold" id="rnStart">Start</button>
@@ -3139,7 +3145,7 @@ function rnOk(n){const pv=RN.pv,c=pv&&pv.checks||{};
   if(n===1)return !!(c.xy_homed&&c.z_on_cell&&c.load_cell_xy);
   if(n===2)return !!(RN.pat&&RN.pat.area&&RN.pat.area.w);
   if(n===3){const f=rnFound();return f.length>0&&f.every(k=>rnIsConf(k)||RN.skip.has(k))&&rnChosen().length>0}
-  if(n===4)return !!(pv&&pv.ready&&$('#rnSwabIn').checked);
+  if(n===4)return !!(pv&&pv.ready);
   return false}
 function rnShow(n){for(let k=1;k<n;k++)if(!rnOk(k)){n=k;break}
   RN.step=n;LS.set('rnStep',n);
@@ -3158,7 +3164,10 @@ function rnPaintSteps(){
   $('#rnZhome').disabled=!$('#rnSwabIn1').checked||!(c.xy_homed&&c.z_known);
   rnPaintNav();rnPaintCheck()}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-rnstep],[data-rngo]');if(!b||b.disabled)return;rnShow(+(b.dataset.rnstep||b.dataset.rngo))});
-$('#rnSwabIn1').onchange=rnPaintSteps;$('#rnSwabIn').onchange=rnPaintSteps;
+$('#rnSwabIn1').onchange=rnPaintSteps;
+RN.jaws=LS.get('rnJaws','0')==='1';$('#rnFirstRack').checked=!RN.jaws;$('#rnFirstJaws').checked=RN.jaws;
+document.querySelectorAll('input[name=rnFirst]').forEach(r=>r.onchange=()=>{RN.jaws=$('#rnFirstJaws').checked;LS.set('rnJaws',RN.jaws?'1':'0');rnPreview()});
+function rnNeed(){return Math.max(0,rnChosen().length-(RN.jaws?1:0))}
 function rnErr(m){$('#rnErr').textContent=m?'⚠ '+m:''}
 async function rnStep1(label,fn){rnErr('');await run(label,async()=>{try{await fn()}catch(e){rnErr(label+': '+(e.message||e));throw e}});await rnPreview()}
 $('#rnHome').onclick=()=>rnStep1('Home X Y',async()=>{
@@ -3195,8 +3204,8 @@ document.addEventListener('input',e=>{const h=e.target.closest('[data-rnh]');if(
     try{await post('/api/zhome/heights',{[h.dataset.rnh]:v});h.style.borderColor='#5ad65a';await rnPreview()}catch(err){h.style.borderColor='#ff6b6b';rnErr('Height not saved: '+(err.message||err))}},600)});
 RN.sw=JSON.parse(LS.get('rnSw','[]')||'[]');
 function rnSwSave(){LS.set('rnSw',JSON.stringify(RN.sw))}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-rnsw]');if(!b||b.disabled)return;const n=+b.dataset.rnsw,need=Math.max(0,rnChosen().length-1);
-  if(RN.sw.includes(n))RN.sw=RN.sw.filter(x=>x!==n);else if(RN.sw.length<need)RN.sw.push(n);else{rnErr(need?`Only ${need} swab${need>1?'s':''} needed: tap a green one to free it first.`:'One slide: it uses the swab in the jaws, no rack swab.');return}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-rnsw]');if(!b||b.disabled)return;const n=+b.dataset.rnsw,need=rnNeed();
+  if(RN.sw.includes(n))RN.sw=RN.sw.filter(x=>x!==n);else if(RN.sw.length<need)RN.sw.push(n);else{rnErr(need?`Only ${need} swab${need>1?'s':''} needed: tap a green one to free it first.`:'One slide with the swab in the jaws: no rack swab.');return}
   rnErr('');rnSwSave();rnPreview()});
 // per-slide glass height
 var SG={sel:+LS.get('sgSel',1)||1,d:null};
@@ -3227,26 +3236,26 @@ $('#rnNSave').onclick=()=>run('Slide correction saved',async()=>{const dx=parseF
   try{const r=await post('/api/run/slide-nudge',{dx,dy});$('#rnNMsg').textContent=`saved ✓ X ${fmt(r.slide_nudge[0],2)} · Y ${fmt(r.slide_nudge[1],2)}`}catch(e){$('#rnNMsg').textContent='⚠ '+(e.message||e);throw e}await rnPreview()});
 $('#rnHEdit').onclick=()=>{const on=$('#rnHEdit').textContent==='Edit heights';document.querySelectorAll('[data-rnh]').forEach(i=>i.disabled=!on);$('#rnHEdit').textContent=on?'Lock heights':'Edit heights'};
 $('#rnPsSave').onclick=()=>rnStep1('Probe start saved',async()=>{await post('/api/loadcell/position',{capture_xy:false,capture_z:true});await loadCal()});
-async function rnPreview(){const need=Math.max(0,rnChosen().length-1);if(RN.sw.length>need){RN.sw=RN.sw.slice(0,need);rnSwSave()}
-  try{RN.pv=await api('/api/run/preview?slots='+rnChosen().join(',')+'&swabs='+RN.sw.join(','))}catch(e){}
+async function rnPreview(){const need=rnNeed();if(RN.sw.length>need){RN.sw=RN.sw.slice(0,need);rnSwSave()}
+  try{RN.pv=await api('/api/run/preview?slots='+rnChosen().join(',')+'&swabs='+RN.sw.join(',')+'&jaws='+(RN.jaws?1:0))}catch(e){}
   rnPaintSteps()}
 function rnPaintCheck(){const pv=RN.pv;if(!pv)return;const h=pv.heights||{};
   const map={glass:'slide_mm',pickup:'pickup_mm',bin:'bin_mm',safe:'safe_mm'};
   for(const [k,n] of Object.entries(map)){const el=document.querySelector(`[data-rnh="${n}"]`);if(el&&document.activeElement!==el&&h[k])el.value=h[k].offset_mm??''}
   $('#rnSetSum').innerHTML=`Pickup Z ${h.pickup&&h.pickup.z!=null?fmt(h.pickup.z,2):'—'} · bin Z ${h.bin&&h.bin.z!=null?fmt(h.bin.z,2):'—'} · travel Z ${fmt(pv.safe_z,0)}`+(pv.slide_nudge&&(pv.slide_nudge[0]||pv.slide_nudge[1])?` · slide correction X ${fmt(pv.slide_nudge[0],2)} Y ${fmt(pv.slide_nudge[1],2)}`:'');
   $('#rnHabs').innerHTML=Object.entries(h).map(([k,v])=>`${k}: Z ${v.z==null?'—':fmt(v.z,2)}`+(v.panel_z!=null&&v.z!=null&&Math.abs(v.panel_z-v.z)>0.2?` <span style="color:#e0a030">(Heights panel says ${fmt(v.panel_z,2)}: not used)</span>`:'')).join(' · ');
-  const sl=pv.slides||[],need=Math.max(0,sl.length-1),taught=pv.swabs_taught||[];
+  const sl=pv.slides||[],off=RN.jaws?1:0,need=Math.max(0,sl.length-off),taught=pv.swabs_taught||[];
   if(pv.slide_nudge){if(document.activeElement!==$('#rnNx'))$('#rnNx').value=pv.slide_nudge[0];if(document.activeElement!==$('#rnNy'))$('#rnNy').value=pv.slide_nudge[1]}
-  $('#rnSwabNote').textContent=!sl.length?'':need?`Slide ${sl[0].slot} uses the swab in the jaws. Tap ${need} circle${need>1?'s':''} for slide${need>1?'s':''} ${sl.slice(1).map(r=>r.slot).join(', ')}, in order (${RN.sw.length}/${need}).`:`One slide: it uses the swab already in the jaws, nothing from the rack.`;
+  $('#rnSwabNote').textContent=!sl.length?'':need?`${RN.jaws?`Slide ${sl[0].slot} uses the swab in the jaws. `:''}Tap ${need} circle${need>1?'s':''} for slide${need>1?'s':''} ${sl.slice(off).map(r=>r.slot).join(', ')}, in order (${RN.sw.length}/${need}).`:`One slide: it uses the swab already in the jaws, nothing from the rack.`;
   $('#rnRack').innerHTML=Array.from({length:24},(_,i)=>i+1).map(n=>{const k=RN.sw.indexOf(n),ok=taught.includes(n);
-    return `<button class="rnSw${k>=0?' on':''}" data-rnsw="${n}" ${ok?'':'disabled title="no saved position"'}>${n}${k>=0?`<small>sl ${sl[k+1]?sl[k+1].slot:''}</small>`:''}</button>`}).join('');
-  $('#rnSwabList').innerHTML=sl.map((r,i)=>`slide ${r.slot}: ${i===0?'swab in the jaws':(r.swab?`swab ${r.swab}`:'<span style="color:#ff6b6b">tap a swab</span>')}`).join('<br>');
-  $('#rnPlan').innerHTML=sl.length?sl.map((r,i)=>(`${i+1}. Z check → scribe <b>slide ${r.slot}</b> at glass Z ${r.glass_z!=null?fmt(r.glass_z,2):'—'} <span style="color:${r.glass_own?'#5ad65a':'#888'}">(${r.glass_own?'own':'shared'})</span>${r.start_xy?` (start X ${fmt(r.start_xy[0],2)} Y ${fmt(r.start_xy[1],2)}, turn ${fmt(r.turn_deg||0,2)}°)`:''} → bin${pv.bin?` (X ${fmt(pv.bin[0],2)} Y ${fmt(pv.bin[1],2)})`:''}`
-      +(i<sl.length-1?(sl[i+1].swab?` → grip <b>swab ${sl[i+1].swab}</b> ${sl[i+1].swab_xy?`at X ${fmt(sl[i+1].swab_xy[0],2)} Y ${fmt(sl[i+1].swab_xy[1],2)} Z ${h.pickup&&h.pickup.z!=null?fmt(h.pickup.z,2):'—'}`:'<span style="color:#ff6b6b">no saved position</span>'}`:' → <span style="color:#ff6b6b">grip ? (tap a swab)</span>'):''))).join('<br>')
+    return `<button class="rnSw${k>=0?' on':''}" data-rnsw="${n}" ${ok?'':'disabled title="no saved position"'}>${n}${k>=0?`<small>sl ${sl[k+off]?sl[k+off].slot:''}</small>`:''}</button>`}).join('');
+  $('#rnSwabList').innerHTML=sl.map((r,i)=>`slide ${r.slot}: ${r.in_jaws?'swab in the jaws':(r.swab?`swab ${r.swab}`:'<span style="color:#ff6b6b">tap a swab</span>')}`).join('<br>');
+  $('#rnPlan').innerHTML=sl.length?(RN.jaws?'':'0. empty the jaws into the bin<br>')+sl.map((r,i)=>(`${i+1}. `+(r.in_jaws?'':(r.swab?`zero the load cell → grip <b>swab ${r.swab}</b> → `:'<span style="color:#ff6b6b">grip ? (tap a swab)</span> → '))+`Z check → scribe <b>slide ${r.slot}</b> at glass Z ${r.glass_z!=null?fmt(r.glass_z,2):'—'} <span style="color:${r.glass_own?'#5ad65a':'#888'}">(${r.glass_own?'own':'shared'})</span>${r.start_xy?` (start X ${fmt(r.start_xy[0],2)} Y ${fmt(r.start_xy[1],2)}, turn ${fmt(r.turn_deg||0,2)}°)`:''} → bin${pv.bin?` (X ${fmt(pv.bin[0],2)} Y ${fmt(pv.bin[1],2)})`:''}`
+      )).join('<br>')
     +`<br>Load cell at X ${fmt(pv.load_cell.x,2)} Y ${fmt(pv.load_cell.y,2)} · all travel at Z ${fmt(pv.safe_z,0)} · then park and home X Y`:'No slide chosen (step 3).';
   $('#rnProb').innerHTML=(pv.problems||[]).map(m=>'✗ '+esc(m)).join('<br>');
-  $('#rnSummary').innerHTML=sl.length?`Slides ${sl.map(r=>r.slot).join(', ')} · swabs: in the jaws${RN.sw.length?', then '+RN.sw.join(', '):''}`:'';
-  $('#rnStart').disabled=!(pv.ready&&$('#rnSwabIn').checked)||!!(RN.st&&RN.st.busy)}
+  $('#rnSummary').innerHTML=sl.length?`Slides ${sl.map(r=>r.slot).join(', ')} · swabs: ${RN.jaws?'in the jaws'+(RN.sw.length?', then ':''):''}${RN.sw.join(', ')}`:'';
+  $('#rnStart').disabled=!pv.ready||!!(RN.st&&RN.st.busy)}
 async function rnLoad(){try{const j=await api('/api/scrub');const st=j.settings||j;const a=st.area||{},b=(st.bridges||[]).length;
     RN.pat=st;$('#rnPat').textContent=a.w?`Pattern: ${fmt(a.w,2)} × ${fmt(a.h,2)} mm · ${b} bridge${b===1?'':'s'} · scribing starts bottom-left, rows go up`:'No pattern saved yet';}catch(e){}
   await rnPoll();await rnPreview();rnShow(RN.step)}
@@ -3263,8 +3272,8 @@ function rnPaint(){const j=RN.st;if(!j)return;const st=j.status;
 async function rnPoll(){try{RN.st=await api('/api/run/routine');rnPaint();lcxPaint()}catch(e){}
   clearTimeout(RN.timer);if((S.mode==='run'||S.mode==='lc')&&RN.st&&RN.st.busy)RN.timer=setTimeout(rnPoll,700)}
 $('#rnStart').onclick=()=>{const k=rnChosen();
-  if(!confirm(`Scribe slide${k.length>1?'s':''} ${k.join(', ')}?\n\nSlide ${k[0]} uses the swab in the jaws${RN.sw.length?'; then swabs '+RN.sw.join(', '):''}. All travel at Z 150; parks and homes X Y at the end.\n\nKeep a hand near E-STOP.`))return;
-  rnErr('');run('Run started',async()=>{try{RN.st={...(RN.st||{}),...await post('/api/run/routine',{slots:k,swabs:RN.sw})}}catch(e){rnErr('Not started: '+(e.message||e));throw e}rnPaint();rnPoll()})};
+  if(!confirm(`Scribe slide${k.length>1?'s':''} ${k.join(', ')}?\n\n${RN.jaws?`Slide ${k[0]} uses the swab in the jaws`+(RN.sw.length?'; then swabs '+RN.sw.join(', '):''):'Empties the jaws into the bin, then swabs '+RN.sw.join(', ')}. The load cell zeroes itself before every pickup. All travel at Z 150; parks and homes X Y at the end.\n\nKeep a hand near E-STOP.`))return;
+  rnErr('');run('Run started',async()=>{try{RN.st={...(RN.st||{}),...await post('/api/run/routine',{slots:k,swabs:RN.sw,jaws:RN.jaws})}}catch(e){rnErr('Not started: '+(e.message||e));throw e}rnPaint();rnPoll()})};
 $('#rnStop').onclick=()=>run('Stopped',async()=>{await post('/api/run/stop',{});setTimeout(rnPoll,400)});
 {const _pr=paint;paint=function(){_pr();if(S.mode==='run'){$('#rnZnow').textContent=S.pos?`Z now ${fmt(S.pos[2],2)}`:'';
   if(RN.adv&&rnIsConf(RN.adv)){RN.adv=false;const n=rnNextOpen();if(n)rnGo(n)}

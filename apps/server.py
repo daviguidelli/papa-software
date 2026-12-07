@@ -1126,15 +1126,20 @@ def loadcell_live(since: int = 0, limit: int = 2000) -> dict:
     }
 
 
-@app.post("/api/loadcell/tare")
-def tare() -> dict:
-    hub.require_idle()
+def _tare_empty_cell() -> int:
+    """Zero the cell with nothing on it and save it, exactly like the Tare button."""
     hub.stop_sampler()
     getattr(hub.loadcell, "wake", lambda: None)()
     getattr(hub.loadcell, "settle", lambda: True)()
     counts = hub.loadcell.tare()
     _patch_calibration({"load_cell": {"tare_counts": int(counts)}})
-    return {"tare_counts": counts, "saved": True}
+    return counts
+
+
+@app.post("/api/loadcell/tare")
+def tare() -> dict:
+    hub.require_idle()
+    return {"tare_counts": _tare_empty_cell(), "saved": True}
 
 
 @app.post("/api/loadcell/scale")
@@ -7373,7 +7378,7 @@ def _run_heights() -> dict:
 RUN_SAFE_Z = HOME_LIFT_Z      # every move between places in a run happens at this printer Z
 
 
-def _run_build(slots: list[int], swabs: list[int]) -> dict:
+def _run_build(slots: list[int], swabs: list[int], jaws: bool = False) -> dict:
     """Everything the Run would do, checked, without moving: heights, the
     swab for each slide (taught XY only, one fixed grip Z), the load cell,
     and every problem that blocks Start."""
@@ -7403,9 +7408,13 @@ def _run_build(slots: list[int], swabs: list[int]) -> dict:
     sw = list(a.get("swabs") or [])
     if not slots:
         bad.append("Tick at least one confirmed slide (step 3).")
-    if slots and len(swabs) != len(slots) - 1:
-        bad.append(f"Choose {len(slots) - 1} swab{'' if len(slots) == 2 else 's'} for slides 2 to {len(slots)} "
-                   "(slide 1 uses the swab in the jaws)." if len(slots) > 1 else "A one-slide run uses no rack swab.")
+    need = len(slots) - (1 if jaws else 0)
+    if slots and len(swabs) != need:
+        if jaws:
+            bad.append(f"Choose {need} swab{'' if need == 1 else 's'} for slides 2 to {len(slots)} "
+                       "(slide 1 uses the swab in the jaws)." if need else "A one-slide run with the swab in the jaws uses no rack swab.")
+        else:
+            bad.append(f"Choose {need} swab{'' if need == 1 else 's'}, one for each slide (slide 1's comes from the rack too).")
     if len(set(swabs)) != len(swabs):
         bad.append("Each swab can be used once.")
     if any(not 1 <= n <= automod.SWAB_COUNT for n in swabs):
@@ -7414,9 +7423,10 @@ def _run_build(slots: list[int], swabs: list[int]) -> dict:
         bad.append("Save the bin position (Setup, Positions & heights).")
     rows, jobs = [], []
     for i, k in enumerate(slots):
-        n = None if i == 0 else (swabs[i - 1] if i - 1 < len(swabs) else None)
+        j = i - 1 if jaws else i
+        n = None if j < 0 else (swabs[j] if j < len(swabs) else None)
         own = sw[n - 1] if n and 0 < n <= len(sw) else None
-        row = {"slot": k, "swab": n, "in_jaws": i == 0, "swab_xy": [own["x"], own["y"]] if own else None,
+        row = {"slot": k, "swab": n, "in_jaws": jaws and i == 0, "swab_xy": [own["x"], own["y"]] if own else None,
                "problem": None}
         if n and not own:
             row["problem"] = f"swab {n} has no saved position"
@@ -7439,7 +7449,8 @@ def _run_build(slots: list[int], swabs: list[int]) -> dict:
             "load_cell": {"x": lc.get("x"), "y": lc.get("y"), "set": bool(lc.get("xy_set"))},
             "bin": [a["bin"]["x"], a["bin"]["y"]] if a.get("bin") else None,
             "swabs_taught": [i + 1 for i, w in enumerate(sw[:automod.SWAB_COUNT]) if w],
-            "safe_z": RUN_SAFE_Z, "slide_nudge": list(_slide_nudge()), "last_z": hub.guard.last_z, "_jobs": jobs}
+            "safe_z": RUN_SAFE_Z, "slide_nudge": list(_slide_nudge()), "last_z": hub.guard.last_z,
+            "jaws": bool(jaws), "_jobs": jobs}
 
 
 def _slot_glass_offsets() -> dict[str, float]:
@@ -7529,8 +7540,8 @@ def _run_slots_arg(v) -> list[int]:
 
 
 @app.get("/api/run/preview")
-def run_preview(slots: str = "", swabs: str = "") -> dict:
-    b = _run_build(_run_slots_arg(slots), _run_slots_arg(swabs))
+def run_preview(slots: str = "", swabs: str = "", jaws: int = 0) -> dict:
+    b = _run_build(_run_slots_arg(slots), _run_slots_arg(swabs), bool(jaws))
     b.pop("_jobs")
     return b
 
@@ -7565,7 +7576,8 @@ def run_routine(payload: dict) -> dict:
     hub.stop_sampler()
     slots = _run_slots_arg(payload.get("slots"))
     swabs = _run_slots_arg(payload.get("swabs"))
-    b = _run_build(slots, swabs)
+    jaws = bool(payload.get("jaws"))
+    b = _run_build(slots, swabs, jaws)
     if not b["ready"]:
         raise HTTPException(400, " ".join(b["problems"]))
     _loadcell_alive()
@@ -7591,7 +7603,10 @@ def run_routine(payload: dict) -> dict:
     try:
         hub.thread = hub.routine2.start_many(a, jobs, None, hub.guard.floor, check_fn,
                                              lambda: zhomemod.park(hub.printer, safe), 0, None,
-                                             action="routine3x3", swab_list=[n - 1 for n in swabs],
+                                             action="routine3x3",
+                                             swab_list=[n - 1 for n in (swabs if jaws else swabs[1:])],
+                                             first_swab=None if jaws else swabs[0] - 1,
+                                             tare_fn=_tare_empty_cell,
                                              end_steps=[("Home X and Y (at the travel height)", _home_xy_keep_z)])
     except (routinemod.RoutineError, scrubmod.ScrubError) as exc:
         raise HTTPException(400, str(exc)) from exc

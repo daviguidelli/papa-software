@@ -173,7 +173,9 @@ class Routine2Runner(RoutineRunner):
                    check_fn: Callable[[Callable[[], None]], dict], park_fn: Callable[[], None],
                    swab_index: int = 0, extra_problems: list[str] | None = None,
                    action: str = "routine3x3", swab_list: list[int] | None = None,
-                   end_steps: list[tuple[str, Callable[[], None]]] | None = None) -> threading.Thread:
+                   end_steps: list[tuple[str, Callable[[], None]]] | None = None,
+                   first_swab: int | None = None,
+                   tare_fn: Callable[[], None] | None = None) -> threading.Thread:
         """Routine 2's sequence for any number of slides: for each slide, check
         Z on the load cell, scrub it, dispose of the swab and grip the next one
         (swab n = the taught pickup + n x the next-swab step); park at the end."""
@@ -222,16 +224,22 @@ class Routine2Runner(RoutineRunner):
         after = list(swab_list) if swab_list is not None else [swab_index + n for n in range(len(slides))]
         if swab_list is not None and len(after) != len(slides) - 1:
             raise RoutineError(f"Choose one swab for each slide after the first ({len(slides) - 1}).")
-        for n in after:                           # every swab position must be reachable before anything moves
+        for n in after + ([first_swab] if first_swab is not None else []):   # all reachable before anything moves
             grip_at(n)
+        tare = [("Zero the load cell (nothing on it)", tare_fn)] if tare_fn else []
         steps: list[tuple[str, Callable[[], None]]] = []
         r2 = action == "routine2"                 # Routine 2 keeps its original step names
+        if first_swab is not None:                # slide 1's swab comes from the rack: empty the jaws first
+            steps += [(f"[empty the jaws] {m}", f) for m, f in self.auto.dispose_steps(auto_st)]
+            steps += tare
+            steps += [(f"[swab {first_swab + 1}] {m}", f) for m, f in grip_at(first_swab)]
         for n, (label, raw) in enumerate(slides):
             steps += [("Check Z on the load cell (Z unchanged)" if r2 else f"[{label}] Check Z on the load cell (Z unchanged)",
                        do_check)]
             steps += [scrub_step(f"Scrub {label}", raw)]
             steps += [(m if r2 else f"[{label}] {m}", f) for m, f in self.auto.dispose_steps(auto_st)]
             if n < len(after):
+                steps += tare
                 tag = f"[position {n + 1}]" if r2 else f"[swab {after[n] + 1}]"
                 steps += [(f"{tag} {m}", f) for m, f in grip_at(after[n])]
         steps += [("Park at safe Z", park_fn)] + list(end_steps or [])

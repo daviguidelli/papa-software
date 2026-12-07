@@ -555,21 +555,21 @@ def test_run_uses_routine2_check_scribe_dispose_grip_and_never_changes_z(homed_c
     c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 1, "x": 205.673, "y": 90.079})
     c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 2, "x": 150.0, "y": 90.0})
     c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
-    r = c.post("/api/run/routine", json={"slots": [1, 2], "swabs": [7]})
+    r = c.post("/api/run/routine", json={"slots": [1, 2], "swabs": [7], "jaws": True})
     assert r.status_code == 400 and "Home Z on the load cell" in r.text and "Swab 7 has no saved X Y" in r.text
-    assert "Choose 1 swab" in c.post("/api/run/routine", json={"slots": [1, 2]}).text
+    assert "Choose 1 swab" in c.post("/api/run/routine", json={"slots": [1, 2], "jaws": True}).text
     assert c.post("/api/cal/swab", json={"n": 7, "x": 60.0, "y": 300.0, "z": 12.0}).status_code == 200
     c.post("/api/heights", json={"pickup": 41.0})              # the Heights panel's value: never used by Run
     assert c.post("/api/zhome/run").status_code == 200
     srv.hub.loadcell.contact_z = 50.12
-    pv = c.get("/api/run/preview?slots=1,2&swabs=7").json()
+    pv = c.get("/api/run/preview?slots=1,2&swabs=7&jaws=1").json()
     assert pv["ready"], pv["problems"]
     assert pv["heights"]["pickup"]["z"] == 53.0 and pv["heights"]["pickup"]["panel_z"] == 41.0
     assert pv["heights"]["safe"]["z"] == 150.0
     assert pv["slides"][0]["in_jaws"] and pv["slides"][1]["swab"] == 7 and pv["slides"][1]["swab_xy"] == [60.0, 300.0]
     k0 = len(kin(c))
     log0 = len(srv.hub.printer._inner.log)
-    r = c.post("/api/run/routine", json={"slots": [1, 2], "swabs": [7]})
+    r = c.post("/api/run/routine", json={"slots": [1, 2], "swabs": [7], "jaws": True})
     assert r.status_code == 200, r.text
     end = time.time() + 30
     while time.time() < end:
@@ -592,8 +592,48 @@ def test_run_uses_routine2_check_scribe_dispose_grip_and_never_changes_z(homed_c
     assert max(zs) == 150.0, "travel at 150"
     assert len(s["zlog"]) == 2
     # one slide: no rack swab at all
-    pv = c.get("/api/run/preview?slots=1").json()
+    pv = c.get("/api/run/preview?slots=1&jaws=1").json()
     assert pv["ready"], pv["problems"]
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+
+
+def test_run_takes_slide_1s_swab_from_the_rack_and_zeroes_the_cell_before_every_pickup(homed_cell):
+    c = homed_cell
+    srv = c.server
+    c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
+    c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 1, "x": 205.673, "y": 90.079})
+    c.post("/api/routine3x3/slot-corner", json={"keep_others_calculated": True, "slot": 2, "x": 150.0, "y": 90.0})
+    c.post("/api/scrub/sketch", json={"substrate": {"w": 10, "h": 8}, "bridges": []})
+    for n, x in ((3, 40.0), (4, 60.0)):
+        assert c.post("/api/cal/swab", json={"n": n, "x": x, "y": 300.0, "z": 12.0}).status_code == 200
+    assert c.post("/api/zhome/run").status_code == 200
+    srv.hub.loadcell.contact_z = 50.12
+    pv = c.get("/api/run/preview?slots=1,2&swabs=3").json()
+    assert not pv["ready"] and any("one for each slide" in m for m in pv["problems"]), "default: slide 1 needs a rack swab"
+    pv = c.get("/api/run/preview?slots=1,2&swabs=3,4").json()
+    assert pv["ready"], pv["problems"]
+    assert [r["swab"] for r in pv["slides"]] == [3, 4] and not pv["slides"][0]["in_jaws"]
+    tares = []
+    real = srv.hub.loadcell.tare
+    srv.hub.loadcell.tare = lambda *a, **k: (tares.append(srv.hub.printer.position().z), real(*a, **k))[1]
+    try:
+        r = c.post("/api/run/routine", json={"slots": [1, 2], "swabs": [3, 4]})
+        assert r.status_code == 200, r.text
+        end = time.time() + 30
+        while time.time() < end and c.get("/api/run/routine").json()["busy"]:
+            time.sleep(0.03)
+    finally:
+        srv.hub.loadcell.tare = real
+    st = c.get("/api/run/routine").json()["status"]
+    assert st["finished"] and not st["error"], st
+    names = [x["name"] for x in st["steps"]]
+    assert names[0].startswith("[empty the jaws]")
+    zero = [i for i, n in enumerate(names) if n == "Zero the load cell (nothing on it)"]
+    g3 = names.index("[swab 3] Open the jaws")
+    g4 = names.index("[swab 4] Open the jaws")
+    assert len(zero) == 2 and zero[0] < g3 < names.index("[slide 1] Check Z on the load cell (Z unchanged)")
+    assert names.index("Scrub slide 1") < zero[1] < g4
+    assert any(z >= 150.0 - 1e-6 for z in tares), "zeroed with the head up at the travel height"
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
 
 
