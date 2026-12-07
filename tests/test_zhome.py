@@ -597,7 +597,7 @@ def test_run_uses_routine2_check_scribe_dispose_grip_and_never_changes_z(homed_c
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
 
 
-def test_run_takes_slide_1s_swab_from_the_rack_and_zeroes_the_cell_before_every_pickup(homed_cell):
+def test_run_takes_slide_1s_swab_from_the_rack(homed_cell):
     c = homed_cell
     srv = c.server
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
@@ -613,27 +613,18 @@ def test_run_takes_slide_1s_swab_from_the_rack_and_zeroes_the_cell_before_every_
     pv = c.get("/api/run/preview?slots=1,2&swabs=3,4").json()
     assert pv["ready"], pv["problems"]
     assert [r["swab"] for r in pv["slides"]] == [3, 4] and not pv["slides"][0]["in_jaws"]
-    tares = []
-    real = srv.hub.loadcell.tare
-    srv.hub.loadcell.tare = lambda *a, **k: (tares.append(srv.hub.printer.position().z), real(*a, **k))[1]
-    try:
-        r = c.post("/api/run/routine", json={"slots": [1, 2], "swabs": [3, 4]})
-        assert r.status_code == 200, r.text
-        end = time.time() + 30
-        while time.time() < end and c.get("/api/run/routine").json()["busy"]:
-            time.sleep(0.03)
-    finally:
-        srv.hub.loadcell.tare = real
+    r = c.post("/api/run/routine", json={"slots": [1, 2], "swabs": [3, 4]})
+    assert r.status_code == 200, r.text
+    end = time.time() + 30
+    while time.time() < end and c.get("/api/run/routine").json()["busy"]:
+        time.sleep(0.03)
     st = c.get("/api/run/routine").json()["status"]
     assert st["finished"] and not st["error"], st
     names = [x["name"] for x in st["steps"]]
     assert names[0].startswith("[empty the jaws]")
-    zero = [i for i, n in enumerate(names) if n == "Zero the load cell (nothing on it)"]
-    g3 = names.index("[swab 3] Open the jaws")
-    g4 = names.index("[swab 4] Open the jaws")
-    assert len(zero) == 2 and zero[0] < g3 < names.index("[slide 1] Check Z on the load cell (Z unchanged)")
-    assert names.index("Scrub slide 1") < zero[1] < g4
-    assert any(z >= 150.0 - 1e-6 for z in tares), "zeroed with the head up at the travel height"
+    assert "Zero the load cell (nothing on it)" not in names
+    assert names.index("[swab 3] Open the jaws") < names.index("[slide 1] Check Z on the load cell (Z unchanged)")
+    assert names.index("Scrub slide 1") < names.index("[swab 4] Open the jaws")
     c.post("/api/routine3x3/slot-corner", json={"clear_all": True})
 
 

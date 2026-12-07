@@ -466,14 +466,13 @@
       </div>
       <div><b style="font-size:14px">The plan</b><div class="mono" id="rnPlan" style="font-size:12.5px;line-height:1.7;margin-top:6px"></div></div>
       <div id="rnProb" class="mono" style="font-size:13px;color:#ff6b6b;line-height:1.6"></div>
-      <span class="muted" style="font-size:12px">Before every swab pickup the load cell zeroes itself (head at Z 150, nothing on the cell). No Tare button needed.</span>
       <div class="row" style="gap:8px"><button data-rngo="3">← Back</button><button class="gold" data-rngo="5" id="rnNext4">Next: run →</button></div>
     </div>
 
     <div class="card rnStep" data-rnpanel="5" hidden style="padding:16px;display:grid;gap:14px">
       <span class="label" style="margin:0">5 · Run</span>
       <p class="note" style="margin:0" id="rnSummary"></p>
-      <p class="note" style="margin:0">For each slide: zero the load cell → grip its swab → check Z on the load cell (Z is not changed) → scribe → swab into the bin. Parks at the safe height at the end. Keep a hand near E-STOP.</p>
+      <p class="note" style="margin:0">For each slide: grip its swab → check Z on the load cell (Z is not changed) → scribe → swab into the bin. Parks at the safe height at the end. Keep a hand near E-STOP.</p>
       <div class="row" style="gap:10px;flex-wrap:wrap">
         <button data-rngo="4">← Back</button>
         <button class="gold" id="rnStart">Start</button>
@@ -3250,7 +3249,7 @@ function rnPaintCheck(){const pv=RN.pv;if(!pv)return;const h=pv.heights||{};
   $('#rnRack').innerHTML=Array.from({length:24},(_,i)=>i+1).map(n=>{const k=RN.sw.indexOf(n),ok=taught.includes(n);
     return `<button class="rnSw${k>=0?' on':''}" data-rnsw="${n}" ${ok?'':'disabled title="no saved position"'}>${n}${k>=0?`<small>sl ${sl[k+off]?sl[k+off].slot:''}</small>`:''}</button>`}).join('');
   $('#rnSwabList').innerHTML=sl.map((r,i)=>`slide ${r.slot}: ${r.in_jaws?'swab in the jaws':(r.swab?`swab ${r.swab}`:'<span style="color:#ff6b6b">tap a swab</span>')}`).join('<br>');
-  $('#rnPlan').innerHTML=sl.length?(RN.jaws?'':'0. empty the jaws into the bin<br>')+sl.map((r,i)=>(`${i+1}. `+(r.in_jaws?'':(r.swab?`zero the load cell → grip <b>swab ${r.swab}</b> → `:'<span style="color:#ff6b6b">grip ? (tap a swab)</span> → '))+`Z check → scribe <b>slide ${r.slot}</b> at glass Z ${r.glass_z!=null?fmt(r.glass_z,2):'—'} <span style="color:${r.glass_own?'#5ad65a':'#888'}">(${r.glass_own?'own':'shared'})</span>${r.start_xy?` (start X ${fmt(r.start_xy[0],2)} Y ${fmt(r.start_xy[1],2)}, turn ${fmt(r.turn_deg||0,2)}°)`:''} → bin${pv.bin?` (X ${fmt(pv.bin[0],2)} Y ${fmt(pv.bin[1],2)})`:''}`
+  $('#rnPlan').innerHTML=sl.length?(RN.jaws?'':'0. empty the jaws into the bin<br>')+sl.map((r,i)=>(`${i+1}. `+(r.in_jaws?'':(r.swab?`grip <b>swab ${r.swab}</b> → `:'<span style="color:#ff6b6b">grip ? (tap a swab)</span> → '))+`Z check → scribe <b>slide ${r.slot}</b> at glass Z ${r.glass_z!=null?fmt(r.glass_z,2):'—'} <span style="color:${r.glass_own?'#5ad65a':'#888'}">(${r.glass_own?'own':'shared'})</span>${r.start_xy?` (start X ${fmt(r.start_xy[0],2)} Y ${fmt(r.start_xy[1],2)}, turn ${fmt(r.turn_deg||0,2)}°)`:''} → bin${pv.bin?` (X ${fmt(pv.bin[0],2)} Y ${fmt(pv.bin[1],2)})`:''}`
       )).join('<br>')
     +`<br>Load cell at X ${fmt(pv.load_cell.x,2)} Y ${fmt(pv.load_cell.y,2)} · all travel at Z ${fmt(pv.safe_z,0)} · then park and home X Y`:'No slide chosen (step 3).';
   $('#rnProb').innerHTML=(pv.problems||[]).map(m=>'✗ '+esc(m)).join('<br>');
@@ -3272,7 +3271,7 @@ function rnPaint(){const j=RN.st;if(!j)return;const st=j.status;
 async function rnPoll(){try{RN.st=await api('/api/run/routine');rnPaint();lcxPaint()}catch(e){}
   clearTimeout(RN.timer);if((S.mode==='run'||S.mode==='lc')&&RN.st&&RN.st.busy)RN.timer=setTimeout(rnPoll,700)}
 $('#rnStart').onclick=()=>{const k=rnChosen();
-  if(!confirm(`Scribe slide${k.length>1?'s':''} ${k.join(', ')}?\n\n${RN.jaws?`Slide ${k[0]} uses the swab in the jaws`+(RN.sw.length?'; then swabs '+RN.sw.join(', '):''):'Empties the jaws into the bin, then swabs '+RN.sw.join(', ')}. The load cell zeroes itself before every pickup. All travel at Z 150; parks and homes X Y at the end.\n\nKeep a hand near E-STOP.`))return;
+  if(!confirm(`Scribe slide${k.length>1?'s':''} ${k.join(', ')}?\n\n${RN.jaws?`Slide ${k[0]} uses the swab in the jaws`+(RN.sw.length?'; then swabs '+RN.sw.join(', '):''):'Empties the jaws into the bin, then swabs '+RN.sw.join(', ')}. All travel at Z 150; parks and homes X Y at the end.\n\nKeep a hand near E-STOP.`))return;
   rnErr('');run('Run started',async()=>{try{RN.st={...(RN.st||{}),...await post('/api/run/routine',{slots:k,swabs:RN.sw,jaws:RN.jaws})}}catch(e){rnErr('Not started: '+(e.message||e));throw e}rnPaint();rnPoll()})};
 $('#rnStop').onclick=()=>run('Stopped',async()=>{await post('/api/run/stop',{});setTimeout(rnPoll,400)});
 {const _pr=paint;paint=function(){_pr();if(S.mode==='run'){$('#rnZnow').textContent=S.pos?`Z now ${fmt(S.pos[2],2)}`:'';
